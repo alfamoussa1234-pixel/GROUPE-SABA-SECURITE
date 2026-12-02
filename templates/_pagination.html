@@ -1,0 +1,9 @@
+{% if pages > 1 %}
+<nav class="pagination" aria-label="Pagination">
+  <span>Page {{ page }} / {{ pages }}</span>
+  <div class="actions">
+    {% if page > 1 %}<a class="btn small secondary" href="{{ page_url(1) }}">« Début</a><a class="btn small secondary" href="{{ page_url(page - 1) }}">‹ Précédent</a>{% endif %}
+    {% if page < pages %}<a class="btn small" href="{{ page_url(page + 1) }}">Suivant ›</a><a class="btn small secondary" href="{{ page_url(pages) }}">Fin »</a>{% endif %}
+  </div>
+</nav>
+{% endif %}

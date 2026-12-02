@@ -1,1 +1,99 @@
-{% extends 'base.html' %}{% block body %}<h1>Répertoire des sites</h1><p class="muted">Tous les sites, sans restriction de zone ni plafond prédéfini.</p>{% if me.role in ('admin','coordinateur','securite') %}<section class="card"><h2>Ajouter un site</h2><form method="post"><input type="hidden" name="csrf" value="{{csrf_token()}}"><div class="formgrid"><div class="field"><label>Code site *</label><input name="code" placeholder="S001" required></div><div class="field"><label>Nom du site *</label><input name="name" required></div><div class="field"><label>Zone affectée</label><select name="zone_id"><option value="">Sans zone</option>{% for z in zones %}<option value="{{z.id}}">{{z.name}}</option>{% endfor %}</select></div><div class="field"><label>Quartier / localisation</label><input name="quartier"></div><div class="field"><label>Responsable</label><input name="responsable"></div><div class="field"><label>Client / contrat</label><input name="client"></div><div class="field"><label>Situation</label><select name="situation"><option>ACTIF</option><option>INACTIF</option></select></div><div class="field"><label>Observations</label><input name="observations"></div></div><div class="actions"><button class="btn">Enregistrer le site</button></div></form></section>{% endif %}<section class="card"><div class="headrow"><h2>Liste des sites ({{sites|length}} affichés)</h2><form method="get" class="actions"><input name="q" value="{{q}}" placeholder="Rechercher un site"><button class="btn small">Rechercher</button></form></div><div class="tablewrap"><table><tr><th>Code</th><th>Site</th><th>Zone</th><th>Quartier</th><th>Responsable</th><th>Client</th><th>Situation</th><th></th></tr>{% for s in sites %}<tr><td>{{s.code}}</td><td>{{s.name}}</td><td>{{s.zone_name or "Non affecté"}}</td><td>{{s.quartier}}</td><td>{{s.responsable}}</td><td>{{s.client}}</td><td>{{s.situation}}</td><td>{% if me.role in ('admin','coordinateur','securite') %}<a href="{{url_for('site_edit',sid=s.id)}}">Modifier</a>{% endif %}</td></tr>{% else %}<tr><td colspan="8">Aucun site trouvé.</td></tr>{% endfor %}</table></div></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Sites · {% endblock %}
+{% block body %}
+<div class="headrow">
+  <div><h1>{{ 'Sites supprimés (archives)' if archived else 'Sites et effectifs' }}</h1>
+    <p class="muted">Effectifs gérés par l’administrateur, le coordinateur général, le responsable sécurité et le DGA. Les sites supprimés sont conservés dans les archives.</p></div>
+  <div class="actions">
+    {% if not archived and me.role in managers %}
+      <a class="btn secondary" href="{{ url_for('export_sites', format='xlsx') }}">{{ icon('download') }} Excel (effectifs)</a>
+      <a class="btn secondary" href="{{ url_for('export_named_agents') }}">{{ icon('download') }} Agents nominatifs</a>
+    {% endif %}
+    {% if not archived and me.role == 'admin' %}<a class="btn secondary" href="{{ url_for('import_sites') }}">{{ icon('upload') }} Importer</a>{% endif %}
+    {% if me.role == 'admin' %}<a class="btn secondary" href="{{ url_for('sites', archived='0' if archived else '1') }}">{{ 'Voir les sites actifs' if archived else 'Voir les sites supprimés' }}</a>{% endif %}
+  </div>
+</div>
+
+{% if me.role in site_editors and not archived %}
+<details class="card create-site"><summary>{{ icon('plus') }} Ajouter un site</summary>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="formgrid">
+      <div class="field"><label>Code site *</label><input name="code" placeholder="S001" required maxlength="80"></div>
+      <div class="field"><label>Nom du site *</label><input name="name" required maxlength="200"></div>
+      <div class="field"><label>Zone affectée</label><select name="zone_id"><option value="">Sans zone</option>{% for z in zones %}<option value="{{ z.id }}">{{ z.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Quartier / localisation</label><input name="quartier" maxlength="200"></div>
+      <div class="field"><label>Responsable</label><input name="responsable" maxlength="200"></div>
+      <div class="field"><label>Client / contrat</label><input name="client" maxlength="200"></div>
+      <div class="field"><label>Situation</label><select name="situation"><option>ACTIF</option><option>INACTIF</option></select></div>
+      <div class="field"><label>Observations</label><input name="observations" maxlength="2000"></div>
+    </div>
+    <div class="actions"><button class="btn">Enregistrer le site</button></div>
+  </form>
+</details>
+{% endif %}
+
+<section class="card site-directory">
+  <div class="headrow">
+    <h2>{{ 'Sites supprimés' if archived else 'Répertoire des sites' }} <span class="count">{{ sites|length }}</span></h2>
+    <form method="get" class="filters">
+      <input type="hidden" name="archived" value="{{ '1' if archived else '0' }}">
+      <input type="search" name="q" value="{{ q }}" placeholder="Code, site, client ou quartier" aria-label="Rechercher">
+      <select name="zone" aria-label="Filtrer par zone"><option value="">Toutes les zones</option>{% for z in zones %}<option value="{{ z.id }}" {% if zone == z.id %}selected{% endif %}>{{ z.name }}</option>{% endfor %}</select>
+      <select name="situation" aria-label="Situation"><option value="">Toutes situations</option>{% for s in ('ACTIF','INACTIF') %}<option {% if situation == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+      <button class="btn small">Rechercher</button>
+      {% if q or zone or situation %}<a class="btn small secondary" href="{{ url_for('sites', archived='1' if archived else None) }}">Effacer</a>{% endif %}
+    </form>
+  </div>
+  {% if not archived %}<p class="hint">Total des agents sur les sites actifs affichés : <strong>{{ total_agents }}</strong>. « Non renseigné » signifie que l’effectif n’a pas encore été saisi.</p>{% endif %}
+  <div class="tablewrap"><table class="site-table">
+    <thead><tr><th>Code</th><th>Site</th><th>Zone</th><th>Quartier</th><th>Client</th><th>Situation</th><th>Agents affectés</th><th>Liste nominative</th><th>Dernière visite validée</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for s in sites %}
+    <tr>
+      <td><strong>{{ s.code }}</strong></td>
+      <td class="site-name">{{ s.name }}{% if archived and s.archive_reason %}<br><small class="muted">Motif : {{ s.archive_reason }}</small>{% endif %}</td>
+      <td>{{ s.zone_name or 'Non affecté' }}</td><td>{{ s.quartier }}</td><td>{{ s.client }}</td>
+      <td><span class="pill {{ 'valid' if s.situation == 'ACTIF' else 'reject' }}">{{ s.situation }}</span></td>
+      <td>
+        {% if not archived and me.role in managers %}
+        <form method="post" action="{{ url_for('update_site_agents', sid=s.id) }}" class="agent-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+          <input aria-label="Nombre d'agents affectés à {{ s.code }}" type="number" name="agent_count" min="0" max="10000" step="1" value="{{ s.agent_count if s.agent_count is not none else '' }}" placeholder="Nombre" required>
+          <button class="btn small" title="Enregistrer l'effectif">Enregistrer</button>
+        </form>
+        {% if s.agent_count_updated_at %}<small class="muted">{{ s.agents_updated_by or 'Utilisateur' }} · {{ s.agent_count_updated_at|dt }}</small>{% endif %}
+        {% else %}<strong>{{ s.agent_count if s.agent_count is not none else 'Non renseigné' }}</strong>{% endif %}
+      </td>
+      <td class="roster">
+        <a class="btn small secondary roster-link" href="{{ url_for('site_agent_list', sid=s.id) }}">{{ s.named_count }} agent(s) · Voir</a>
+        {% if s.agent_count is not none and s.named_count != s.agent_count %}<small class="gap">Écart : {{ s.named_count - s.agent_count }}</small>{% endif %}
+      </td>
+      <td>{{ s.last_visit|dt if s.last_visit else 'Aucune' }}<br><small class="muted">{{ s.visits_count }} visite(s) au total</small></td>
+      <td class="site-actions">
+        {% if archived %}
+          {% if me.role == 'admin' %}
+          <form method="post" action="{{ url_for('site_restore', sid=s.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn small ok">Restaurer</button></form>
+          {% if s.visits_count == 0 and not s.named_count %}
+          <form method="post" action="{{ url_for('site_delete_permanently', sid=s.id) }}" onsubmit="return confirm('Effacer définitivement ce site sans rapport ? Cette action ne peut pas être annulée.')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="EFFACER"><button class="btn small bad">Effacer définitivement</button></form>
+          {% endif %}
+          {% endif %}
+        {% else %}
+          {% if me.role in site_editors %}<a class="btn small secondary" href="{{ url_for('site_edit', sid=s.id) }}">Modifier</a>{% endif %}
+          {% if me.role == 'admin' %}
+          <details><summary class="danger-text">Supprimer</summary>
+            <form method="post" action="{{ url_for('site_archive', sid=s.id) }}" class="delete-form">
+              <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="SUPPRIMER">
+              <label>Motif de suppression</label><input name="motif" maxlength="500" required placeholder="Motif obligatoire">
+              <p class="hint">Le site disparaîtra du répertoire, mais ses visites seront conservées.</p>
+              <button class="btn small bad" onclick="return confirm('Supprimer ce site du répertoire actif ?')">Confirmer</button>
+            </form>
+          </details>
+          {% endif %}
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}<tr><td colspan="10">Aucun site trouvé.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

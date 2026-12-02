@@ -1,1 +1,69 @@
-{% extends 'base.html' %}{% block body %}<h1>Gestion des utilisateurs</h1><p class="muted">Chaque responsable dispose de son propre identifiant et de son propre mot de passe.</p><section class="card"><h2>Créer un utilisateur</h2><form method="post"><input type="hidden" name="csrf" value="{{csrf_token()}}"><div class="formgrid"><div class="field"><label>Identifiant</label><input name="username" required></div><div class="field"><label>Mot de passe (12 caractères minimum)</label><input name="password" type="password" minlength="12" required></div><div class="field"><label>Rôle</label><select name="role">{% for value,label in roles.items() %}<option value="{{value}}">{{label}}</option>{% endfor %}</select></div></div><div class="actions"><button class="btn">Créer le compte</button></div></form></section><section class="card"><h2>Comptes existants</h2><div class="tablewrap"><table><tr><th>Identifiant</th><th>Rôle</th><th>Statut</th></tr>{% for u in users %}<tr><td>{{u.username}}</td><td>{{roles[u.role]}}</td><td>{{'Actif' if u.active else 'Inactif'}}</td></tr>{% endfor %}</table></div></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Utilisateurs · {% endblock %}
+{% block body %}
+<div class="headrow">
+  <div><h1>Gestion des utilisateurs</h1>
+    <p class="muted">Chaque personne dispose de son propre accès. L'administrateur peut réinitialiser un mot de passe oublié sans consulter l'ancien.</p></div>
+  <div class="actions"><a class="btn secondary" href="{{ url_for('backup_database') }}">{{ icon('download') }} Télécharger une sauvegarde</a><a class="btn secondary" href="{{ url_for('audit_log') }}">Journal d'activité</a></div>
+</div>
+
+{% if temporary_secret is defined %}
+<section class="card temp-password" role="status">
+  <h2>Nouveau mot de passe provisoire</h2>
+  <p>Compte concerné : <strong>{{ reset_username }}</strong></p>
+  <p class="secret-code">{{ temporary_secret }}</p>
+  <p><strong>Copiez ce mot de passe maintenant.</strong> Il ne sera plus affiché après avoir quitté cette page. Communiquez-le uniquement à son titulaire par un canal privé. Il devra le changer dès sa connexion.</p>
+  <button type="button" class="btn secondary" onclick="navigator.clipboard.writeText(document.querySelector('.secret-code').textContent).then(()=>{this.textContent='Copié ✓'})">Copier le mot de passe</button>
+</section>
+{% endif %}
+
+<details class="card create-site">
+  <summary>{{ icon('plus') }} Créer un utilisateur</summary>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="formgrid">
+      <div class="field"><label>Identifiant *</label><input name="username" required minlength="3" maxlength="60" autocomplete="off"></div>
+      <div class="field"><label>Mot de passe (12 caractères minimum) *</label><input name="password" type="password" minlength="12" required autocomplete="new-password"></div>
+      <div class="field"><label>Rôle *</label><select name="role">{% for value, label in roles.items() %}<option value="{{ value }}" {% if value == 'controleur' %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    </div>
+    <label class="check"><input type="checkbox" name="force_change" value="1" checked> Obliger l'utilisateur à changer ce mot de passe à sa première connexion</label>
+    <div class="actions"><button class="btn">Créer le compte</button></div>
+  </form>
+</details>
+
+<section class="card">
+  <h2>Comptes existants <span class="count">{{ users|length }}</span></h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Identifiant</th><th>Rôle</th><th>Statut</th><th>Dernière connexion</th><th>Mot de passe</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for u in users %}
+    <tr class="{{ 'inactive' if not u.active }}">
+      <td><strong>{{ u.username }}</strong>{% if u.id == me.id %} <small class="muted">(vous)</small>{% endif %}</td>
+      <td>
+        {% if u.id != me.id %}
+        <form method="post" action="{{ url_for('user_change_role', uid=u.id) }}" class="inline-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <select name="role" aria-label="Rôle de {{ u.username }}" onchange="if(confirm('Changer le rôle de ce compte ?'))this.form.submit();else this.value='{{ u.role }}'">
+            {% for value, label in roles.items() %}<option value="{{ value }}" {% if value == u.role %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+          <noscript><button class="btn small">OK</button></noscript>
+        </form>
+        {% else %}{{ roles[u.role] }}{% endif %}
+      </td>
+      <td><span class="pill {{ 'valid' if u.active else 'reject' }}">{{ 'Actif' if u.active else 'Inactif' }}</span></td>
+      <td>{{ u.last_login_at|dt if u.last_login_at else 'Jamais' }}</td>
+      <td>{{ 'Changement obligatoire' if u.must_change_password else 'Normal' }}</td>
+      <td class="row-actions">
+        {% if u.id != me.id %}
+          {% if u.active %}
+          <form method="post" action="{{ url_for('user_reset_password', uid=u.id) }}" onsubmit="return confirm('Réinitialiser le mot de passe de ce compte ?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn small secondary">Réinitialiser le mot de passe</button></form>
+          {% endif %}
+          <form method="post" action="{{ url_for('user_toggle_active', uid=u.id) }}" onsubmit="return confirm('{{ 'Désactiver' if u.active else 'Réactiver' }} ce compte ?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn small {{ 'bad' if u.active else 'ok' }}">{{ 'Désactiver' if u.active else 'Réactiver' }}</button></form>
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="hint">Un compte désactivé ne peut plus se connecter, mais ses visites et messages restent dans l'historique. Toute réinitialisation, désactivation ou changement de rôle déconnecte immédiatement la personne concernée.</p>
+</section>
+{% endblock %}

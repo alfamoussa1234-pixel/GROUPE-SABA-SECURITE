@@ -1,103 +1,138 @@
 {% extends 'base.html' %}
+{% block title %}Visites · {% endblock %}
 {% block body %}
 <h1>Visites et validations</h1>
 <p class="muted">Chaque site déclaré possède une visite distincte. Une seule validation d'un responsable habilité suffit.</p>
-{% if me.role!='lecture' %}
-<section class="card">
-  <h2>Déclarer une ou plusieurs visites</h2>
-  <p class="muted">Cochez les sites concernés. Une visite indépendante sera créée pour chaque site coché.</p>
-  <form method="post" action="{{url_for('visits')}}">
-    <input type="hidden" name="csrf" value="{{csrf_token()}}">
+
+{% if me.role != 'lecture' %}
+<details class="card create-site" id="declarer" {% if me.role == 'controleur' %}open{% endif %}>
+  <summary>{{ icon('plus') }} Déclarer une ou plusieurs visites</summary>
+  <form method="post" action="{{ url_for('visits') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <p class="muted">Cochez les sites concernés. Une visite indépendante sera créée pour chaque site coché.</p>
     <div class="field">
-      <label for="site-search">Rechercher un site à cocher</label>
-      <input type="search" id="site-search" placeholder="Code ou nom du site" oninput="filterVisitSites(this.value)">
+      <label for="site-search">Rechercher un site</label>
+      <input type="search" id="site-search" placeholder="Code, nom ou zone" autocomplete="off">
     </div>
     <div class="field">
       <label>Sites à déclarer * — <strong id="site-count">0 sélectionné</strong> (100 maximum)</label>
-      <div style="max-height:260px;overflow:auto;border:1px solid #ddd;border-radius:8px;padding:10px">
+      <div class="checklist">
         {% for s in sites %}
-        <label class="visit-site-line" data-search="{{(s.code ~ ' ' ~ s.name)|lower}}" style="display:block;padding:6px 4px">
-          <input type="checkbox" name="site_ids" value="{{s.id}}" onchange="refreshVisitCount()">
-          {{s.code}} · {{s.name}}
+        <label class="visit-site-line" data-search="{{ (s.code ~ ' ' ~ s.name ~ ' ' ~ (s.zone_name or ''))|lower }}">
+          <input type="checkbox" name="site_ids" value="{{ s.id }}"> <strong>{{ s.code }}</strong> · {{ s.name }}{% if s.zone_name %} <small class="muted">({{ s.zone_name }})</small>{% endif %}
         </label>
         {% else %}<p>Aucun site actif disponible.</p>{% endfor %}
       </div>
     </div>
     <div class="formgrid">
-      <div class="field"><label>Date *</label><input type="date" name="visit_date" value="{{today}}" required></div>
-      <div class="field"><label>Agent / contrôleur</label><input name="controleur" value="{{me.username}}"></div>
+      <div class="field"><label>Date *</label><input type="date" name="visit_date" value="{{ today }}" max="{{ today }}" required></div>
+      <div class="field"><label>Agent / contrôleur</label><input name="controleur" value="{{ me.username }}" maxlength="200"></div>
       <div class="field"><label>Visite effectuée ?</label><select name="effected"><option value="1">Oui</option><option value="0">Non</option></select></div>
-      <div class="field"><label>Compte rendu détaillé (commun aux sites sélectionnés)</label>
-        <textarea name="observations" maxlength="10000" rows="3" placeholder="Présence, état du poste, anomalies, actions recommandées..."></textarea>
-      </div>
+    </div>
+    <div class="field"><label>Compte rendu détaillé (commun aux sites sélectionnés)</label>
+      <textarea name="observations" maxlength="10000" rows="4" placeholder="Présence des agents, tenue, état du poste, main courante, anomalies, actions recommandées..."></textarea>
     </div>
     <div class="actions"><button class="btn" id="visit-submit" type="submit" disabled>Déclarer les visites</button></div>
   </form>
-</section>
+</details>
 {% endif %}
+
 <section class="card">
   <div class="headrow">
-    <h2>Registre des visites</h2>
-    <form method="get" class="actions">
-      <input name="site" value="{{filters.site}}" placeholder="Code ou site">
-      <input name="date" value="{{filters.date}}" type="date">
-      <select name="status">
+    <h2>Registre des visites <span class="count">{{ total }}</span></h2>
+    <form method="get" class="filters">
+      <input type="search" name="site" value="{{ filters.site }}" placeholder="Code ou site" aria-label="Site">
+      <input name="date" value="{{ filters.date }}" type="date" aria-label="Date">
+      <select name="status" aria-label="Statut">
         <option value="">Tous les statuts</option>
-        {% for x in ['EN ATTENTE','VALIDÉE','REJETÉE'] %}
-        <option value="{{x}}" {% if filters.status==x %}selected{% endif %}>{{x}}</option>
-        {% endfor %}
+        {% for x in ['EN ATTENTE','VALIDÉE','REJETÉE'] %}<option value="{{ x }}" {% if filters.status == x %}selected{% endif %}>{{ x }}</option>{% endfor %}
       </select>
       <button class="btn small">Filtrer</button>
+      {% if filters.site or filters.date or filters.status %}<a class="btn small secondary" href="{{ url_for('visits') }}">Effacer</a>{% endif %}
     </form>
   </div>
+
+  {% set can_decide = me.role in approvers %}
+  {% if can_decide %}
+  <form method="post" action="{{ url_for('bulk_decision') }}" id="bulk-form" class="bulk-bar" hidden>
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+    <strong id="bulk-count">0 visite sélectionnée</strong>
+    <input name="note" maxlength="1000" placeholder="Commentaire (obligatoire pour un rejet)">
+    <button class="btn small ok" name="status" value="VALIDÉE">✓ Valider la sélection</button>
+    <button class="btn small bad" name="status" value="REJETÉE">✗ Rejeter la sélection</button>
+  </form>
+  {% endif %}
+
   <div class="tablewrap"><table>
-    <tr><th>Date</th><th>Site</th><th>Contrôleur</th><th>Effectuée</th><th>Observations</th><th>Statut</th><th>Validateur</th><th>Actions</th></tr>
+    <thead><tr>
+      {% if can_decide %}<th><input type="checkbox" id="check-all" aria-label="Tout sélectionner"></th>{% endif %}
+      <th>Date</th><th>Site</th><th>Contrôleur</th><th>Effectuée</th><th>Observations</th><th>Statut</th><th>Validateur</th><th>Actions</th>
+    </tr></thead>
+    <tbody>
     {% for v in visits %}
     <tr>
-      <td>{{v.visit_date}}</td>
-      <td><a href="{{url_for('visit_detail',vid=v.id)}}">{{v.code}} · {{v.name}}</a></td>
-      <td>{{v.controleur}}</td>
-      <td>{{'Oui' if v.effected else 'Non'}}</td>
-      <td class="wrap">{{v.observations}}</td>
-      <td><span class="pill {{'valid' if v.status=='VALIDÉE' else 'reject' if v.status=='REJETÉE' else ''}}">{{v.status}}</span></td>
-      <td>{{v.approver or '—'}}</td>
-      <td>
-        <a href="{{url_for('visit_detail',vid=v.id)}}">Rapport / échanges</a>
-        {% if me.role=='controleur' and v.created_by==me.id and v.status=='EN ATTENTE' %}
-          <p><a class="btn small" href="{{url_for('visit_edit',vid=v.id)}}">Modifier</a></p>
+      {% if can_decide %}<td>{% if v.status == 'EN ATTENTE' %}<input type="checkbox" class="bulk-check" name="visit_ids" value="{{ v.id }}" form="bulk-form" aria-label="Sélectionner la visite {{ v.id }}">{% endif %}</td>{% endif %}
+      <td>{{ v.visit_date|dt }}</td>
+      <td><a href="{{ url_for('visit_detail', vid=v.id) }}"><strong>{{ v.code }}</strong> · {{ v.name }}</a></td>
+      <td>{{ v.controleur }}</td>
+      <td>{{ 'Oui' if v.effected else 'Non' }}</td>
+      <td class="wrap clamp">{{ v.observations }}</td>
+      <td><span class="pill {{ 'valid' if v.status == 'VALIDÉE' else 'reject' if v.status == 'REJETÉE' else '' }}">{{ v.status }}</span></td>
+      <td>{{ v.approver or '—' }}</td>
+      <td class="row-actions">
+        <a class="btn small secondary" href="{{ url_for('visit_detail', vid=v.id) }}">Rapport</a>
+        {% if me.role == 'controleur' and v.created_by == me.id and v.status == 'EN ATTENTE' %}
+          <a class="btn small" href="{{ url_for('visit_edit', vid=v.id) }}">Modifier</a>
         {% endif %}
-        {% if me.role in ('coordinateur','securite','dga') and v.status=='EN ATTENTE' %}
-          <form method="post" action="{{url_for('decision',vid=v.id)}}" style="margin-top:8px">
-            <input type="hidden" name="csrf" value="{{csrf_token()}}">
-            <input name="note" placeholder="Motif (facultatif)" style="min-width:145px;margin-bottom:4px">
-            <button class="btn small ok" name="status" value="VALIDÉE">Valider</button>
-            <button class="btn small bad" name="status" value="REJETÉE">Rejeter</button>
+        {% if can_decide and v.status == 'EN ATTENTE' %}
+          <form method="post" action="{{ url_for('decision', vid=v.id) }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+            {% if v.effected %}<button class="btn small ok" name="status" value="VALIDÉE">Valider</button>{% endif %}
           </form>
-        {% endif %}
-        {% if me.role in ('coordinateur','securite','dga') and v.status=='VALIDÉE' %}
-          <p><a class="btn small secondary" href="{{url_for('visit_detail',vid=v.id)}}#annuler-validation">↶ Annuler la validation</a></p>
-        {% endif %}
-        {% if me.role in ('admin','coordinateur','securite','dga') and v.status=='EN ATTENTE' %}
-          <p><a href="{{url_for('visit_detail',vid=v.id)}}#supprimer-visite">Supprimer…</a></p>
         {% endif %}
       </td>
     </tr>
-    {% else %}<tr><td colspan="8">Aucune visite.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="9">Aucune visite.</td></tr>{% endfor %}
+    </tbody>
   </table></div>
+  {% include '_pagination.html' %}
+  {% if can_decide %}<p class="hint">Pour rejeter une visite, ouvrez son rapport ou utilisez la sélection groupée : un motif est demandé et transmis au contrôleur.</p>{% endif %}
 </section>
+{% endblock %}
+
+{% block scripts %}
 <script>
-function filterVisitSites(query) {
-  document.querySelectorAll('.visit-site-line').forEach(function(el) {
-    el.style.display = el.dataset.search.includes(query.toLowerCase()) ? 'block' : 'none';
+(function () {
+  var search = document.getElementById('site-search');
+  if (search) search.addEventListener('input', function () {
+    var q = this.value.toLowerCase();
+    document.querySelectorAll('.visit-site-line').forEach(function (el) { el.hidden = !el.dataset.search.includes(q); });
   });
-}
-function refreshVisitCount() {
-  const count=document.querySelectorAll('input[name="site_ids"]:checked').length;
-  const label=document.getElementById('site-count');
-  const submit=document.getElementById('visit-submit');
-  if(label) label.textContent=count+' sélectionné(s)';
-  if(submit) {submit.disabled=count<1||count>100;submit.textContent='Déclarer '+count+' visite(s) distincte(s)';}
-}
-refreshVisitCount();
+  var label = document.getElementById('site-count'), submit = document.getElementById('visit-submit');
+  function refresh() {
+    var n = document.querySelectorAll('input[name="site_ids"]:checked').length;
+    if (label) label.textContent = n + ' sélectionné(s)';
+    if (submit) { submit.disabled = n < 1 || n > 100; submit.textContent = n ? 'Déclarer ' + n + ' visite(s) distincte(s)' : 'Déclarer les visites'; }
+  }
+  document.querySelectorAll('input[name="site_ids"]').forEach(function (c) { c.addEventListener('change', refresh); });
+  refresh();
+
+  var bulk = document.getElementById('bulk-form');
+  if (!bulk) return;
+  var checks = Array.prototype.slice.call(document.querySelectorAll('.bulk-check'));
+  var all = document.getElementById('check-all'), count = document.getElementById('bulk-count');
+  function refreshBulk() {
+    var n = checks.filter(function (c) { return c.checked; }).length;
+    bulk.hidden = n === 0;
+    count.textContent = n + ' visite(s) sélectionnée(s)';
+    if (all) all.checked = n > 0 && n === checks.length;
+  }
+  checks.forEach(function (c) { c.addEventListener('change', refreshBulk); });
+  if (all) all.addEventListener('change', function () { checks.forEach(function (c) { c.checked = all.checked; }); refreshBulk(); });
+  bulk.addEventListener('submit', function (e) {
+    var action = e.submitter ? e.submitter.value : '';
+    if (!confirm((action === 'REJETÉE' ? 'Rejeter' : 'Valider') + ' les visites sélectionnées ?')) e.preventDefault();
+  });
+})();
 </script>
 {% endblock %}

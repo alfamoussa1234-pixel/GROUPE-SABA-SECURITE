@@ -1,15 +1,92 @@
-<!doctype html><html lang="fr"><head><link rel="icon" type="image/png" href="{{ url_for('static', filename='SABA O.png') }}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GROUPE SABA SÉCURITÉ</title><link rel="stylesheet" href="{{url_for('static',filename='style.css',v='20261202-readable-v2')}}"></head><body class="{{'app-shell' if me else ''}}"><header class="top"><a class="brand" href="{{url_for('dashboard')}}"><img src="{{url_for('static',filename='SABA O.png')}}" alt="Logo SABA"><span class="brand-copy">GROUPE SABA <b>SÉCURITÉ</b><small>Plateforme de gestion opérationnelle</small></span></a>{% if me %}<nav><a href="{{url_for('dashboard')}}" {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>Tableau de bord</a><a href="{{url_for('zones')}}" {% if request.endpoint == 'zones' %}aria-current="page"{% endif %}>Zones</a><a href="{{url_for('sites')}}" {% if request.endpoint == 'sites' %}aria-current="page"{% endif %}>Sites</a><a href="{{url_for('visits')}}" {% if request.endpoint == 'visits' %}aria-current="page"{% endif %}>Visites & validations</a><a href="{{url_for('reports')}}" {% if request.endpoint == 'reports' %}aria-current="page"{% endif %}>Rapports</a><a class="notifications-nav" href="{{url_for('notifications_page')}}" {% if request.endpoint == 'notifications_page' %}aria-current="page"{% endif %} aria-label="Notifications"><span aria-hidden="true">🔔</span> Notifications <span id="notification-count" class="notification-count" {% if not unread_count %}hidden{% endif %}>{{unread_count}}</span></a>{% if me.role=='admin' %}<a href="{{url_for('users')}}" {% if request.endpoint == 'users' %}aria-current="page"{% endif %}>Utilisateurs</a><a href="{{url_for('import_sites')}}" {% if request.endpoint == 'import_sites' %}aria-current="page"{% endif %}>Import</a>{% endif %}<a href="{{url_for('password')}}" {% if request.endpoint == 'password' %}aria-current="page"{% endif %}>Mot de passe</a><form action="{{url_for('logout')}}" method="post" class="inline"><input type="hidden" name="csrf" value="{{csrf_token()}}"><button class="linkbtn">Déconnexion</button></form></nav>{% endif %}</header><main class="container">{% for category,message in get_flashed_messages(with_categories=true) %}<div class="alert {{category}}">{{message}}</div>{% endfor %}{% block body %}{% endblock %}</main><footer>GROUPE SABA SÉCURITÉ · Suivi des visites de contrôle</footer>{% if me %}<script>
-(function(){
-  var badge=document.getElementById('notification-count');
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0d2238">
+  <title>{% block title %}{% endblock %}GROUPE SABA SÉCURITÉ</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='SABA O.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='v3-topnav-20261202') }}">
+</head>
+<body class="{{ 'app-shell' if me else 'public' }}">
+{% if me %}
+{% set ep = request.endpoint %}
+<header class="topnav">
+  <div class="topnav-inner">
+    <a class="brand" href="{{ url_for('dashboard') }}">
+      <img src="{{ url_for('static', filename='SABA O.png') }}" alt="Logo SABA">
+      <span class="brand-copy">GROUPE SABA <b>SÉCURITÉ</b></span>
+    </a>
+
+    <button type="button" class="menu-toggle" aria-expanded="false" aria-controls="main-nav">{{ icon('menu') }}<span>Menu</span></button>
+
+    <nav id="main-nav" class="mainnav" aria-label="Navigation principale">
+      <a href="{{ url_for('dashboard') }}" {% if ep == 'dashboard' %}aria-current="page"{% endif %}>{{ icon('dashboard') }}<span>Tableau de bord</span></a>
+      <a href="{{ url_for('zones') }}" {% if ep in ('zones','zone_edit') %}aria-current="page"{% endif %}>{{ icon('map') }}<span>Zones</span></a>
+      <a href="{{ url_for('sites') }}" {% if ep in ('sites','site_edit','site_agent_list') %}aria-current="page"{% endif %}>{{ icon('building') }}<span>Sites</span></a>
+      <a href="{{ url_for('visits', status='EN ATTENTE') if pending_count else url_for('visits') }}" {% if ep in ('visits','visit_detail','visit_edit') %}aria-current="page"{% endif %}>{{ icon('clipboard') }}<span>Visites</span>{% if pending_count %}<span class="badge gold" title="Visites en attente de validation">{{ pending_count }}</span>{% endif %}</a>
+      <a href="{{ url_for('reports') }}" {% if ep == 'reports' %}aria-current="page"{% endif %}>{{ icon('chart') }}<span>Rapports</span></a>
+      {% if me.role == 'admin' %}
+      <details class="dropdown {{ 'active' if ep in ('users','import_sites','audit_log') }}">
+        <summary>{{ icon('shield') }}<span>Administration</span>{{ icon('chevron', 'chev') }}</summary>
+        <div class="dropdown-menu">
+          <a href="{{ url_for('users') }}">{{ icon('users') }} Utilisateurs</a>
+          <a href="{{ url_for('import_sites') }}">{{ icon('upload') }} Import / export</a>
+          <a href="{{ url_for('audit_log') }}">{{ icon('list') }} Journal d'activité</a>
+          <a href="{{ url_for('backup_database') }}">{{ icon('database') }} Télécharger une sauvegarde</a>
+        </div>
+      </details>
+      {% endif %}
+    </nav>
+
+    <div class="topnav-right">
+      <a class="icon-btn {{ 'active' if ep == 'notifications_page' }}" href="{{ url_for('notifications_page') }}" title="Notifications" aria-label="Notifications">
+        {{ icon('bell') }}<span id="notification-count" class="badge dot" {% if not unread_count %}hidden{% endif %}>{{ unread_count }}</span>
+      </a>
+      <details class="dropdown user-menu">
+        <summary><span class="avatar">{{ me.username[:1]|upper }}</span><span class="user-name">{{ me.username }}<small>{{ roles[me.role] }}</small></span>{{ icon('chevron', 'chev') }}</summary>
+        <div class="dropdown-menu right">
+          <a href="{{ url_for('password') }}">{{ icon('key') }} Mot de passe</a>
+          <form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>{{ icon('logout') }} Déconnexion</button></form>
+        </div>
+      </details>
+    </div>
+  </div>
+</header>
+{% endif %}
+<main class="container">
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+  <div class="alert {{ category }}" role="{{ 'alert' if category == 'danger' else 'status' }}">{{ icon('alert' if category == 'danger' else 'check') }}<span>{{ message }}</span></div>
+  {% endfor %}
+  {% block body %}{% endblock %}
+</main>
+<footer>GROUPE SABA SÉCURITÉ · Suivi des visites de contrôle · v{{ app_version }}</footer>
+{% if me %}
+<script>
+(function () {
+  var toggle = document.querySelector('.menu-toggle'), nav = document.getElementById('main-nav');
+  if (toggle && nav) toggle.addEventListener('click', function () {
+    var open = nav.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  // Fermer les menus déroulants en cliquant ailleurs.
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('.topnav details.dropdown[open]').forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute('open'); });
+  });
+  var badge = document.getElementById('notification-count');
   if (!badge) return;
-  function update(){
-    if(document.hidden)return;
-    fetch("{{url_for('notifications_count')}}",{credentials:'same-origin',cache:'no-store'})
-      .then(function(r){if(!r.ok)throw new Error('offline');return r.json()})
-      .then(function(j){var n=Number(j.unread)||0;badge.textContent=n>99?'99+':n;badge.hidden=n===0;})
-      .catch(function(){});
+  function update() {
+    if (document.hidden) return;
+    fetch("{{ url_for('notifications_count') }}", {credentials: 'same-origin', cache: 'no-store'})
+      .then(function (r) { if (!r.ok) throw new Error('offline'); return r.json(); })
+      .then(function (j) { var n = Number(j.unread) || 0; badge.textContent = n > 99 ? '99+' : n; badge.hidden = n === 0; })
+      .catch(function () {});
   }
-  setInterval(update,20000);
-  document.addEventListener('visibilitychange',function(){if(!document.hidden)update()});
+  setInterval(update, 20000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) update(); });
 })();
-</script>{% endif %}</body></html>
+</script>
+{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

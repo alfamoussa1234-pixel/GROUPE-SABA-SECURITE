@@ -1,1 +1,73 @@
-{% extends 'base.html' %}{% block body %}<h1>Rapports de contrôle</h1><p class="muted">Choisissez un jour, un mois ou une année en sélectionnant une période. Export possible vers Excel au format CSV.</p><section class="card"><form method="get" class="actions"><div class="field"><label>Du</label><input type="date" name="start" value="{{start}}"></div><div class="field"><label>Au</label><input type="date" name="end" value="{{end}}"></div><button class="btn">Afficher</button><button class="btn secondary" name="export" value="csv">Exporter CSV</button></form></section><div class="grid"><div class="stat"><span>Visites déclarées</span><strong>{{rows|length}}</strong></div><div class="stat"><span>Validées</span><strong>{{rows|selectattr('status','equalto','VALIDÉE')|list|length}}</strong></div><div class="stat"><span>En attente</span><strong>{{rows|selectattr('status','equalto','EN ATTENTE')|list|length}}</strong></div><div class="stat"><span>Sites distincts validés</span><strong>{{rows|selectattr('status','equalto','VALIDÉE')|map(attribute='code')|unique|list|length}}</strong></div></div><section class="card"><h2>Résultats détaillés</h2><div class="tablewrap"><table><tr><th>Date</th><th>Code</th><th>Site</th><th>Contrôleur</th><th>Effectuée</th><th>Observations</th><th>Statut</th><th>Validateur</th><th>Date validation</th></tr>{% for r in rows %}<tr><td>{{r.visit_date}}</td><td>{{r.code}}</td><td>{{r.name}}</td><td>{{r.controleur}}</td><td>{{'Oui' if r.effected else 'Non'}}</td><td class="wrap">{{r.observations}}</td><td>{{r.status}}</td><td>{{r.approver or '—'}}</td><td>{{r.approved_at or '—'}}</td></tr>{% else %}<tr><td colspan="9">Aucune visite sur cette période.</td></tr>{% endfor %}</table></div></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Rapports · {% endblock %}
+{% block body %}
+<h1>Rapports des sites visités</h1>
+<p class="muted">Consultez les rapports des contrôleurs par période, zone, site, contrôleur et statut. Cliquez sur « Rapport » pour lire les échanges et la validation.</p>
+<section class="card">
+  <form method="get" id="report-form">
+    <div class="formgrid">
+      <div class="field"><label>Date du</label><input type="date" name="start" value="{{ start }}"></div>
+      <div class="field"><label>Au</label><input type="date" name="end" value="{{ end }}"></div>
+      <div class="field"><label>Zone</label><select name="zone"><option value="">Toutes les zones</option>{% for z in zones %}<option value="{{ z.id }}" {% if zone == z.id %}selected{% endif %}>{{ z.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Contrôleur</label><select name="controleur"><option value="">Tous les contrôleurs</option>{% for c in controllers %}<option value="{{ c }}" {% if filtre_controleur == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Site / code</label><input name="site" value="{{ filtre_site }}" placeholder="Nom ou code du site"></div>
+      <div class="field"><label>Visite</label><select name="effected"><option value="1" {% if effected == '1' %}selected{% endif %}>Sites visités</option><option value="0" {% if effected == '0' %}selected{% endif %}>Non visités</option><option value="all" {% if effected == 'all' %}selected{% endif %}>Toutes les déclarations</option></select></div>
+      <div class="field"><label>Statut</label><select name="status"><option value="">Tous les statuts</option>{% for st in ['EN ATTENTE','VALIDÉE','REJETÉE'] %}<option value="{{ st }}" {% if status == st %}selected{% endif %}>{{ st }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="actions">
+      <button class="btn">Afficher</button>
+      <button class="btn secondary" name="export" value="xlsx">{{ icon('download') }} Excel</button>
+      <button class="btn secondary" name="export" value="csv">{{ icon('download') }} CSV</button>
+      <span class="quick-periods">Période rapide :
+        <button type="button" class="linklike" data-period="today">Aujourd'hui</button> ·
+        <button type="button" class="linklike" data-period="week">7 derniers jours</button> ·
+        <button type="button" class="linklike" data-period="month">Ce mois</button> ·
+        <button type="button" class="linklike" data-period="year">Cette année</button>
+      </span>
+    </div>
+  </form>
+</section>
+
+<div class="grid">
+  <div class="stat"><span>Rapports affichés</span><strong>{{ summary.total }}</strong></div>
+  <div class="stat"><span>Sites distincts</span><strong>{{ summary.sites }}</strong></div>
+  <div class="stat"><span>Validés</span><strong>{{ summary.valid }}</strong></div>
+  <div class="stat"><span>En attente</span><strong>{{ summary.pending }}</strong></div>
+  <div class="stat"><span>Rejetés</span><strong>{{ summary.rejected }}</strong></div>
+</div>
+
+<section class="card">
+  <h2>Rapports des contrôleurs</h2>
+  <p class="hint">L'effectif indiqué est l'effectif actuel du site, et non l'effectif à la date de visite. Les sites archivés restent présents dans l'historique. Maximum 5 000 résultats.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Date</th><th>Code</th><th>Site</th><th>Zone</th><th class="num">Agents actuels</th><th>Contrôleur</th><th>Saisi par</th><th>Visité</th><th>Observations</th><th>Statut</th><th>Validateur</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr><td>{{ r.visit_date|dt }}</td><td><strong>{{ r.code }}</strong></td><td>{{ r.name }}</td><td>{{ r.zone_name or '—' }}</td>
+      <td class="num">{{ r.agents_actuels if r.agents_actuels is not none else '—' }}</td><td>{{ r.controleur }}</td><td>{{ r.saisi_par or '—' }}</td>
+      <td>{{ 'Oui' if r.effected else 'Non' }}</td><td class="wrap clamp">{{ r.observations }}</td>
+      <td><span class="pill {{ 'valid' if r.status == 'VALIDÉE' else 'reject' if r.status == 'REJETÉE' else '' }}">{{ r.status }}</span></td>
+      <td>{{ r.approver or '—' }}</td><td><a class="btn small secondary" href="{{ url_for('visit_detail', vid=r.id) }}">Rapport</a></td></tr>
+    {% else %}<tr><td colspan="12">Aucun rapport ne correspond à ces filtres.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var form = document.getElementById('report-form');
+  function iso(d) { return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+  document.querySelectorAll('[data-period]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var now = new Date(), start = new Date(now);
+      if (b.dataset.period === 'week') start.setDate(now.getDate() - 6);
+      if (b.dataset.period === 'month') start = new Date(now.getFullYear(), now.getMonth(), 1);
+      if (b.dataset.period === 'year') start = new Date(now.getFullYear(), 0, 1);
+      form.start.value = iso(start); form.end.value = iso(now); form.submit();
+    });
+  });
+})();
+</script>
+{% endblock %}

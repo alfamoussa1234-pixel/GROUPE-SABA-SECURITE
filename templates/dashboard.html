@@ -1,1 +1,73 @@
-{% extends 'base.html' %}{% block body %}<div class="headrow"><div><h1>Tableau de bord</h1><p class="muted">Suivi annuel des visites de contrôle</p></div><form method="get"><label>Année <input name="year" value="{{year}}" maxlength="4" style="width:90px"></label><button class="btn small">Afficher</button></form></div><div class="grid"><div class="stat"><span>Sites enregistrés</span><strong>{{stats.sites}}</strong></div><div class="stat"><span>Visites déclarées ({{year}})</span><strong>{{stats.total}}</strong></div><div class="stat"><span>Visites validées ({{year}})</span><strong>{{stats.validated}}</strong></div><div class="stat"><span>Visites en attente (toutes années)</span><strong>{{stats.pending}}</strong></div><div class="stat"><span>Sites visités ({{year}})</span><strong>{{stats.covered}}</strong></div><div class="stat"><span>Taux de couverture ({{year}})</span><strong>{{'%.1f'|format(100*stats.covered/stats.sites if stats.sites else 0)}}%</strong></div></div><section class="card"><h2>Répartition mensuelle · {{year}}</h2><div class="tablewrap"><table><tr><th>Mois</th><th>Déclarées</th><th>Validées</th><th>Progression</th></tr>{% for m in range(1,13) %}{% set r=monthly.get(m) %}<tr><td>{{['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'][m-1]}}</td><td>{{r.total if r else 0}}</td><td>{{r.valid if r else 0}}</td><td style="min-width:150px"><div class="bar"><div style="width:{{100*r.valid/r.total if r and r.total else 0}}%"></div></div></td></tr>{% endfor %}</table></div></section><section class="card"><div class="headrow"><h2>Dernières visites</h2><a class="btn secondary" href="{{url_for('visits')}}">Voir toutes les visites</a></div><div class="tablewrap"><table><tr><th>Date</th><th>Site</th><th>Contrôleur</th><th>Statut</th></tr>{% for v in recent %}<tr><td>{{v.visit_date}}</td><td>{{v.code}} · {{v.name}}</td><td>{{v.controleur}}</td><td><span class="pill {{'valid' if v.status=='VALIDÉE' else 'reject' if v.status=='REJETÉE' else ''}}">{{v.status}}</span></td></tr>{% else %}<tr><td colspan="4">Aucune visite enregistrée.</td></tr>{% endfor %}</table></div></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Tableau de bord · {% endblock %}
+{% block body %}
+<div class="headrow">
+  <div><h1>Tableau de bord</h1><p class="muted">Bonjour {{ me.username }} — suivi annuel des visites de contrôle{% if own %} (vos visites){% endif %}.</p></div>
+  <form method="get" class="inline-form">
+    <label for="year">Année</label>
+    <select id="year" name="year" onchange="this.form.submit()">{% for y in years %}<option {% if y|string == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+    <noscript><button class="btn small">Afficher</button></noscript>
+  </form>
+</div>
+
+{% if me.role in approvers and stats.pending %}
+<div class="alert warn">
+  {{ icon('clock') }}<strong>{{ stats.pending }} visite(s) en attente de validation.</strong>
+  <a class="btn small" href="{{ url_for('visits', status='EN ATTENTE') }}">Traiter maintenant</a>
+</div>
+{% endif %}
+
+<div class="grid stats">
+  <div class="stat"><span class="stat-ico navy">{{ icon('building') }}</span><div><span>Sites actifs</span><strong>{{ stats.sites_actifs }}</strong><small>{{ stats.sites }} sites au répertoire</small></div></div>
+  <div class="stat"><span class="stat-ico gold">{{ icon('users') }}</span><div><span>Agents affectés</span><strong>{{ stats.agents }}</strong><small>{% if stats.sites_sans_effectif %}{{ stats.sites_sans_effectif }} site(s) sans effectif{% else %}Effectifs tous renseignés{% endif %}</small></div></div>
+  <div class="stat"><span class="stat-ico navy">{{ icon('clipboard') }}</span><div><span>Visites déclarées ({{ year }})</span><strong>{{ stats.total }}</strong></div></div>
+  <div class="stat"><span class="stat-ico green">{{ icon('check') }}</span><div><span>Visites validées ({{ year }})</span><strong>{{ stats.validated }}</strong></div></div>
+  <div class="stat {{ 'stat-warn' if stats.pending }}"><span class="stat-ico gold">{{ icon('clock') }}</span><div><span>En attente</span><strong>{{ stats.pending }}</strong><small>toutes années</small></div></div>
+  {% set rate = (100 * stats.covered / stats.sites_actifs) if stats.sites_actifs else 0 %}
+  <div class="stat"><span class="stat-ico navy">{{ icon('target') }}</span><div class="grow"><span>Couverture ({{ year }})</span><strong>{{ '%.0f'|format(rate) }} %</strong>
+    <div class="bar" aria-hidden="true"><div style="width:{{ rate }}%"></div></div><small>{{ stats.covered }} / {{ stats.sites_actifs }} sites visités</small></div></div>
+</div>
+
+<div class="two-cols">
+  <section class="card">
+    <h2>{{ icon('chart') }} Répartition mensuelle · {{ year }}</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Mois</th><th class="num">Déclarées</th><th class="num">Validées</th><th>Taux de validation</th></tr></thead>
+      <tbody>
+      {% for m in range(1, 13) %}{% set r = monthly.get(m) %}
+      <tr><td>{{ months[m-1] }}</td><td class="num">{{ r.total if r else 0 }}</td><td class="num">{{ r.valid if r else 0 }}</td>
+        <td class="bar-cell"><div class="bar"><div style="width:{{ 100 * r.valid / r.total if r and r.total else 0 }}%"></div></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <h2>{{ icon('alert') }} Sites à visiter en priorité</h2>
+    <p class="hint">Sites actifs sans visite validée depuis le plus longtemps.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Site</th><th>Zone</th><th>Dernière visite validée</th></tr></thead>
+      <tbody>
+      {% for p in priority %}
+      <tr><td><strong>{{ p.code }}</strong> · {{ p.name }}</td><td>{{ p.zone_name or '—' }}</td>
+        <td>{% if p.last_visit %}{{ p.last_visit|dt }} <span class="pill {{ 'reject' if p.days > 30 else '' }}">il y a {{ p.days }} j</span>{% else %}<span class="pill reject">Jamais</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="3">Aucun site actif.</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+</div>
+
+<section class="card">
+  <div class="headrow"><h2>{{ icon('clipboard') }} Dernières visites</h2><a class="btn secondary" href="{{ url_for('visits') }}">Voir toutes les visites</a></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Date</th><th>Site</th><th>Contrôleur</th><th>Statut</th><th></th></tr></thead>
+    <tbody>
+    {% for v in recent %}
+    <tr><td>{{ v.visit_date|dt }}</td><td>{{ v.code }} · {{ v.name }}</td><td>{{ v.controleur }}</td>
+      <td><span class="pill {{ 'valid' if v.status == 'VALIDÉE' else 'reject' if v.status == 'REJETÉE' else '' }}">{{ v.status }}</span></td>
+      <td><a href="{{ url_for('visit_detail', vid=v.id) }}">Ouvrir</a></td></tr>
+    {% else %}<tr><td colspan="5">Aucune visite enregistrée.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

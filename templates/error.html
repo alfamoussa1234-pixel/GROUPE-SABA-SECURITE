@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}Erreur {{ code }} · {% endblock %}
+{% block body %}
+<section class="card login error-page">
+  <p class="error-code">{{ code }}</p>
+  <h1>{% if code == 403 %}Accès refusé{% elif code == 404 %}Introuvable{% elif code >= 500 %}Erreur du serveur{% else %}Opération impossible{% endif %}</h1>
+  <p>{{ message }}</p>
+  <div class="actions">
+    <a class="btn secondary" href="javascript:history.back()">{{ icon('arrow-left') }} Revenir en arrière</a>
+    <a class="btn" href="{{ url_for('dashboard') if me else url_for('login') }}">{{ 'Tableau de bord' if me else 'Connexion' }}</a>
+  </div>
+</section>
+{% endblock %}

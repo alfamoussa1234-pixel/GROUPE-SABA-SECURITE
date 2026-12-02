@@ -1,1 +1,19 @@
-{% extends 'base.html' %}{% block body %}<h1>Modifier le site {{s.code}}</h1><section class="card"><form method="post"><input type="hidden" name="csrf" value="{{csrf_token()}}"><div class="formgrid">{% for key,label in [('code','Code site'),('name','Nom du site'),('quartier','Quartier'),('responsable','Responsable'),('client','Client / contrat'),('observations','Observations')] %}<div class="field"><label>{{label}}</label><input name="{{key}}" value="{{s[key]}}" {% if key in ('code','name') %}required{% endif %}></div>{% endfor %}<div class="field"><label>Zone affectée</label><select name="zone_id"><option value="">Sans zone</option>{% for z in zones %}<option value="{{z.id}}" {% if s.zone_id==z.id %}selected{% endif %}>{{z.name}}</option>{% endfor %}</select></div><div class="field"><label>Situation</label><select name="situation"><option {% if s.situation=='ACTIF' %}selected{% endif %}>ACTIF</option><option {% if s.situation=='INACTIF' %}selected{% endif %}>INACTIF</option></select></div></div><div class="actions"><button class="btn">Enregistrer</button><a class="btn secondary" href="{{url_for('sites')}}">Retour</a></div></form></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Modifier {{ s.code }} · {% endblock %}
+{% block body %}
+<p><a href="{{ url_for('sites') }}">{{ icon('arrow-left') }} Retour aux sites</a></p>
+<h1>Modifier le site {{ s.code }}</h1>
+<section class="card">
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="formgrid">
+      {% for key, label, maxl in [('code','Code site',80),('name','Nom du site',200),('quartier','Quartier',200),('responsable','Responsable',200),('client','Client / contrat',200),('observations','Observations',2000)] %}
+      <div class="field"><label>{{ label }}{% if key in ('code','name') %} *{% endif %}</label><input name="{{ key }}" value="{{ s[key] or '' }}" maxlength="{{ maxl }}" {% if key in ('code','name') %}required{% endif %}></div>
+      {% endfor %}
+      <div class="field"><label>Zone affectée</label><select name="zone_id"><option value="">Sans zone</option>{% for z in zones %}<option value="{{ z.id }}" {% if s.zone_id == z.id %}selected{% endif %}>{{ z.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Situation</label><select name="situation"><option {% if s.situation == 'ACTIF' %}selected{% endif %}>ACTIF</option><option {% if s.situation == 'INACTIF' %}selected{% endif %}>INACTIF</option></select></div>
+    </div>
+    <p class="hint">Un site INACTIF reste dans le répertoire mais ne peut plus recevoir de nouvelles visites.</p>
+    <div class="actions"><button class="btn">Enregistrer</button><a class="btn secondary" href="{{ url_for('sites') }}">Annuler</a></div>
+  </form>
+</section>
+{% endblock %}

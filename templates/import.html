@@ -1,1 +1,29 @@
-{% extends 'base.html' %}{% block body %}<h1>Importer les sites</h1><section class="card"><p>Importez un fichier <b>CSV UTF-8</b> avec les colonnes <code>code;nom;quartier;responsable;client;situation;observations</code>.</p><p class="muted">Les sites existants avec le même code sont mis à jour. Les visites déjà enregistrées sont conservées. Vous pouvez exporter l’onglet des sites de votre classeur Excel en CSV depuis Excel.</p><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{csrf_token()}}"><div class="field"><label>Fichier CSV</label><input type="file" name="file" accept=".csv,text/csv" required></div><div class="actions"><button class="btn">Importer</button></div></form></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Import / export · {% endblock %}
+{% block body %}
+<h1>Importer et exporter les sites avec leurs effectifs</h1>
+<p class="muted">Gérez les sites et le nombre d'agents dans un fichier Excel (.xlsx) ou CSV. L'import est réservé à l'administrateur.</p>
+<section class="card">
+  <h2>1. Télécharger vos sites</h2>
+  <p>Export des sites actifs avec les codes, noms, zones, quartiers, responsables, clients, situations, nombres d'agents et observations.</p>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('export_sites', format='xlsx') }}">{{ icon('download') }} Exporter Excel (.xlsx)</a>
+    <a class="btn secondary" href="{{ url_for('export_sites', format='csv') }}">{{ icon('download') }} Exporter CSV</a>
+    <a class="btn secondary" href="{{ url_for('site_import_model') }}">Modèle CSV vierge</a>
+  </div>
+</section>
+<section class="card">
+  <h2>2. Importer les sites et effectifs</h2>
+  <p>Modifiez le fichier exporté dans Excel, en conservant la colonne <strong>code</strong> (identifiant unique), la colonne <strong>nom</strong> et la colonne <strong>nombre_agents</strong>. Enregistrez et importez.</p>
+  <form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="field"><label>Fichier Excel ou CSV (12 Mo maximum)</label><input type="file" name="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></div>
+    <div class="actions"><button class="btn">Importer et mettre à jour</button></div>
+  </form>
+  <p class="hint">Un même code met à jour le site existant, sans dupliquer ses rapports. Une cellule d'effectif vide conserve l'effectif déjà enregistré. L'import ne supprime aucun site et ne réactive pas les sites archivés. En cas d'erreur sur une ligne, rien n'est modifié. Les modifications sont tracées dans le journal.</p>
+</section>
+<section class="card">
+  <h2>3. Sauvegarde de la base</h2>
+  <p>Téléchargez régulièrement une copie complète de la base (sites, visites, échanges, utilisateurs). Conservez-la dans un endroit sûr : elle contient des données confidentielles.</p>
+  <div class="actions"><a class="btn secondary" href="{{ url_for('backup_database') }}">{{ icon('download') }} Télécharger une sauvegarde</a></div>
+</section>
+{% endblock %}

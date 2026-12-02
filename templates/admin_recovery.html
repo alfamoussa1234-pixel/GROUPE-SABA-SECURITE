@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Récupération administrateur · {% endblock %}
+{% block body %}
+<section class="card login">
+  <h1>Récupération administrateur</h1>
+  <p class="muted">Cette procédure nécessite la clé secrète ADMIN_RECOVERY_KEY configurée sur Render. Ne la communiquez jamais à un tiers.</p>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="field"><label>Identifiant administrateur</label><input name="username" required></div>
+    <div class="field"><label>Clé de secours</label><input name="recovery_key" type="password" required autocomplete="off"></div>
+    <div class="field"><label>Nouveau mot de passe (12 caractères minimum)</label><input name="new_password" type="password" minlength="12" required autocomplete="new-password"></div>
+    <div class="field"><label>Confirmer le mot de passe</label><input name="confirm_password" type="password" minlength="12" required autocomplete="new-password"></div>
+    <button class="btn">Réinitialiser mon accès administrateur</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,1 +1,42 @@
-{% extends 'base.html' %}{% block body %}<h1>Zones de sécurité</h1><p class="muted">Créez librement les zones, puis affectez-y vos sites.</p>{% if me.role in ('admin','coordinateur','securite') %}<section class="card"><h2>Créer une zone</h2><form method="post"><input type="hidden" name="csrf" value="{{csrf_token()}}"><div class="formgrid"><div class="field"><label>Nom de zone *</label><input name="name" required placeholder="Zone A"></div><div class="field"><label>Responsable</label><input name="responsable"></div></div><button class="btn">Créer la zone</button></form></section>{% endif %}<section class="card"><h2>Zones enregistrées</h2><div class="tablewrap"><table><tr><th>Zone</th><th>Responsable</th><th>Sites affectés</th><th></th></tr>{% for z in zones %}<tr><td>{{z.name}}</td><td>{{z.responsable}}</td><td>{{z.count_sites}}</td><td>{% if me.role in ('admin','coordinateur','securite') %}<a href="{{url_for('zone_edit',zid=z.id)}}">Modifier</a>{% endif %}</td></tr>{% else %}<tr><td colspan="4">Aucune zone créée.</td></tr>{% endfor %}</table></div></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Zones · {% endblock %}
+{% block body %}
+<h1>Zones de sécurité</h1>
+<p class="muted">Créez librement les zones, puis affectez-y vos sites depuis « Sites &amp; effectifs ».</p>
+{% if me.role in site_editors %}
+<section class="card">
+  <h2>Créer une zone</h2>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="formgrid">
+      <div class="field"><label>Nom de zone *</label><input name="name" required maxlength="120" placeholder="Zone A"></div>
+      <div class="field"><label>Responsable</label><input name="responsable" maxlength="200"></div>
+    </div>
+    <div class="actions"><button class="btn">Créer la zone</button></div>
+  </form>
+</section>
+{% endif %}
+<section class="card">
+  <h2>Zones enregistrées ({{ zones|length }})</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Zone</th><th>Responsable</th><th class="num">Sites</th><th class="num">Agents (sites actifs)</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for z in zones %}
+    <tr>
+      <td><strong>{{ z.name }}</strong></td><td>{{ z.responsable or '—' }}</td>
+      <td class="num"><a href="{{ url_for('sites', zone=z.id) }}">{{ z.count_sites }}</a></td><td class="num">{{ z.agents }}</td>
+      <td class="row-actions">
+        {% if me.role in site_editors %}
+          <a class="btn small secondary" href="{{ url_for('zone_edit', zid=z.id) }}">Modifier</a>
+          {% if not z.count_all %}
+          <form method="post" action="{{ url_for('zone_delete', zid=z.id) }}" onsubmit="return confirm('Supprimer définitivement cette zone vide ?')">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn small bad">Supprimer</button></form>
+          {% endif %}
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}<tr><td colspan="5">Aucune zone créée.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <p class="hint">Une zone ne peut être supprimée que si aucun site (même archivé) n'y est rattaché.</p>
+</section>
+{% endblock %}

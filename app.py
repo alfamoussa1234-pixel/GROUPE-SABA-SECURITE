@@ -45,7 +45,7 @@ SITES_INLINE_TEMPLATE = r'''{% extends 'base.html' %}
 {% endif %}
 <section class="card site-directory">
 <div class="headrow"><h2>{{'Sites supprimés' if archived else 'Répertoire des sites'}} ({{sites|length}} affichés)</h2>
-  <form method="get" class="site-search"><input type="hidden" name="archived" value="{{'1' if archived else '0'}}"><input name="q" value="{{q}}" placeholder="Rechercher code ou nom"><button class="btn small">Rechercher</button></form>
+  <form method="get" class="site-search"><input type="hidden" name="archived" value="{{'1' if archived else '0'}}"><input name="q" value="{{q}}" placeholder="Code, site ou client"><select name="zone" aria-label="Filtrer par zone"><option value="">Toutes les zones</option>{% for z in zones %}<option value="{{z.id}}" {% if zone==z.id %}selected{% endif %}>{{z.name}}</option>{% endfor %}</select><button class="btn small">Rechercher</button></form>
 </div>
 {% if not archived %}<p class="hint">Le nombre d'agents correspond à l'effectif affecté au site. « Non renseigné » signifie que l’effectif n’a pas encore été saisi par une personne habilitée.</p>{% endif %}
 <div class="tablewrap"><table class="site-table">
@@ -60,13 +60,13 @@ SITES_INLINE_TEMPLATE = r'''{% extends 'base.html' %}
     <button class="btn small" title="Enregistrer l'effectif">Enregistrer</button></form>
   {% else %}<strong>{{s.agent_count if s.agent_count is not none else 'Non renseigné'}}</strong>{% endif %}
 </td>
-<td class="roster">{% for a in agents_by_site.get(s.id,[]) %}<div class="agent-line"><strong>{{a.full_name}}</strong><br><small>{{a.matricule}} · {{a.contact}}</small></div>{% else %}<span class="muted">Aucun agent</span>{% endfor %}<a class="btn small secondary" href="{{url_for('site_agent_list',sid=s.id)}}">Gérer / voir ({{agents_by_site.get(s.id,[])|length}})</a></td>
+<td class="roster"><a class="btn roster-link" href="{{url_for('site_agent_list',sid=s.id)}}">{{s.named_count}} agent(s) · Voir la liste</a></td>
 <td>{% if s.agent_count_updated_at %}{{s.agents_updated_by or 'Utilisateur'}}<br><small class="muted">{{s.agent_count_updated_at[:16].replace('T',' ')}}</small>{% else %}—{% endif %}</td>
 <td class="site-actions">
   {% if archived %}
     {% if me.role=='admin' %}
     <form method="post" action="{{url_for('site_restore',sid=s.id)}}"><input type="hidden" name="csrf" value="{{csrf_token()}}"><button class="btn small ok">Restaurer</button></form>
-    {% if s.visits_count==0 and not agents_by_site.get(s.id) %}
+    {% if s.visits_count==0 and not s.named_count %}
     <form method="post" action="{{url_for('site_delete_permanently',sid=s.id)}}" onsubmit="return confirm('Effacer définitivement ce site sans rapport ? Cette action ne peut pas être annulée.')"><input type="hidden" name="csrf" value="{{csrf_token()}}"><input type="hidden" name="confirm" value="EFFACER"><button class="btn small bad">Effacer définitivement</button></form>
     {% endif %}
     {% endif %}
@@ -496,17 +496,15 @@ def sites():
                 flash('Site enregistré.','success');return redirect(url_for('sites'))
             except sqlite3.IntegrityError:flash('Ce code site existe déjà.','danger')
     q=request.args.get('q','').strip()
+    zone=request.args.get('zone',type=int)
     archived=request.args.get('archived')=='1' and current()['role']=='admin'
     rows=many('''SELECT s.*,z.name zone_name,u.username agents_updated_by,
-                    (SELECT COUNT(*) FROM visits v WHERE v.site_id=s.id) visits_count
+                    (SELECT COUNT(*) FROM visits v WHERE v.site_id=s.id) visits_count, (SELECT COUNT(*) FROM site_agents a WHERE a.site_id=s.id) named_count
                  FROM sites s LEFT JOIN zones z ON z.id=s.zone_id
                  LEFT JOIN users u ON u.id=s.agent_count_updated_by
-                 WHERE (s.code LIKE ? OR s.name LIKE ?) AND s.archived_at IS '''+('NOT NULL' if archived else 'NULL')+
-               ' ORDER BY s.code LIMIT 1000',(f'%{q}%',f'%{q}%'))
-    agents_by_site={}
-    for a in many('SELECT * FROM site_agents ORDER BY full_name,matricule'):
-        agents_by_site.setdefault(a['site_id'],[]).append(a)
-    return render_template_string(SITES_INLINE_TEMPLATE,sites=rows,q=q,zones=all_zones(),archived=archived,agents_by_site=agents_by_site)
+                 WHERE (s.code LIKE ? OR s.name LIKE ? OR s.client LIKE ?) AND (? IS NULL OR s.zone_id=?) AND s.archived_at IS '''+('NOT NULL' if archived else 'NULL')+
+               ' ORDER BY s.code',(f'%{q}%',f'%{q}%',f'%{q}%',zone,zone))
+    return render_template_string(SITES_INLINE_TEMPLATE,sites=rows,q=q,zone=zone,zones=all_zones(),archived=archived)
 
 @app.route('/sites/<int:sid>/edit',methods=['GET','POST'])
 @role_required('admin','coordinateur','securite')
@@ -1085,8 +1083,17 @@ def import_sites():
 def site_agent_list(sid):
     site=one('SELECT * FROM sites WHERE id=?',(sid,))
     if not site or (site['archived_at'] and current()['role']!='admin'):abort(404)
-    agents=many('SELECT * FROM site_agents WHERE site_id=? ORDER BY full_name,matricule',(sid,))
-    return render_template('site_agents.html',site=site,agents=agents,targets=many('SELECT id,code,name FROM sites WHERE archived_at IS NULL ORDER BY name'),can_edit=not site['archived_at'] and current()['role'] in ('admin',*APPROVERS))
+    q=request.args.get('q','').strip()
+    size=request.args.get('size',25,type=int)
+    if size not in (25,50,100):size=25
+    args=(sid, f'%{q}%', f'%{q}%', f'%{q}%')
+    where=' FROM site_agents WHERE site_id=? AND (full_name LIKE ? OR matricule LIKE ? OR contact LIKE ?)'
+    total=one('SELECT COUNT(*) n FROM site_agents WHERE site_id=?',(sid,))['n']
+    filtered=one('SELECT COUNT(*) n'+where,args)['n']
+    pages=max(1,(filtered+size-1)//size)
+    page=max(1,min(pages,request.args.get('page',1,type=int)))
+    agents=many('SELECT *'+where+' ORDER BY full_name,matricule LIMIT ? OFFSET ?',args+(size,(page-1)*size))
+    return render_template('site_agents.html',site=site,agents=agents,total=total,filtered=filtered,page=page,pages=pages,size=size,q=q,targets=many('SELECT id,code,name FROM sites WHERE archived_at IS NULL ORDER BY name'),can_edit=not site['archived_at'] and current()['role'] in ('admin',*APPROVERS))
 
 @app.post('/sites/<int:sid>/liste-agents/modifier')
 @role_required('admin', *APPROVERS)
@@ -1122,6 +1129,39 @@ def site_agent_save(sid):
         flash('Liste des agents mise à jour.','success')
     except sqlite3.IntegrityError:
         flash('Ce matricule est déjà utilisé.','danger')
+    return redirect(url_for('site_agent_list',sid=sid))
+
+@app.route('/sites/<int:sid>/agents-export')
+@role_required('admin', *APPROVERS)
+def export_site_agents(sid):
+    if not one('SELECT id FROM sites WHERE id=?',(sid,)):abort(404)
+    rows=many('SELECT matricule,full_name,contact FROM site_agents WHERE site_id=? ORDER BY full_name',(sid,))
+    return Response(make_xlsx(['Matricule','Nom et prénom','Contact'],[list(r) for r in rows]),mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':f'attachment; filename=agents_site_{sid}.xlsx'})
+
+@app.post('/sites/<int:sid>/agents-import')
+@role_required('admin', *APPROVERS)
+def import_site_agents(sid):
+    f=request.files.get('file')
+    try:
+        if not f or not f.filename.lower().endswith('.xlsx'):raise ValueError('Choisissez un fichier Excel .xlsx.')
+        raw=parse_xlsx_rows(f.read())
+        if not raw or [str(x).strip().lower() for x in raw[0]] != ['matricule','nom et prénom','contact']:raise ValueError('Colonnes requises : Matricule, Nom et prénom, Contact.')
+        records=[]
+        for i,r in enumerate(raw[1:],2):
+            if not any(str(x).strip() for x in r):continue
+            if len(r)!=3:raise ValueError(f'Ligne {i} : trois colonnes requises.')
+            m,n,t=[str(x).strip() for x in r]
+            if not all((m,n,t)) or len(m)>80 or len(n)>200 or len(t)>80:raise ValueError(f'Ligne {i} invalide.')
+            records.append((sid,m.upper(),n,t))
+        if not records or len(records)>10000:raise ValueError('Import de 1 à 10 000 agents.')
+        with conn() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if not c.execute('SELECT id FROM sites WHERE id=? AND archived_at IS NULL',(sid,)).fetchone():abort(404)
+            c.executemany('INSERT INTO site_agents(site_id,matricule,full_name,contact) VALUES(?,?,?,?)',records)
+            log(c,'AGENT_IMPORT','site',sid,str(len(records)))
+        flash(f'{len(records)} agents importés.','success')
+    except (ValueError,sqlite3.Error,zipfile.BadZipFile,ET.ParseError) as e:
+        flash('Import annulé : '+str(e)[:200],'danger')
     return redirect(url_for('site_agent_list',sid=sid))
 
 @app.route('/agents/export')

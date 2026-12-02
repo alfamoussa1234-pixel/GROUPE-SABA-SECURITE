@@ -1,5 +1,40 @@
 # GROUPE SABA SÉCURITÉ — Application Web
 
+> **Version 3.0 (02/12/2026)** — voir la section « Nouveautés de la version 3 » ci-dessous avant de déployer.
+
+## Nouveautés de la version 3 (02/12/2026)
+
+### Nouvelles fonctions
+- **Validation groupée** : les validateurs cochent plusieurs visites en attente et les valident (ou rejettent) en une fois.
+- **Rejet motivé obligatoire** : le motif est transmis au contrôleur dans sa notification.
+- **Badge « à valider »** dans le menu pour le coordinateur, le responsable sécurité et le DGA.
+- **Tableau de bord enrichi** : effectif total, sites sans effectif, taux de couverture des sites actifs et liste des **sites à visiter en priorité** (sans visite validée depuis le plus longtemps). Le contrôleur ne voit que ses propres visites.
+- **Gestion des comptes** : désactiver / réactiver un compte, changer son rôle, voir la dernière connexion. Il reste toujours au moins un administrateur actif.
+- **Journal d'activité** (administrateur) : consultation filtrable de toutes les opérations.
+- **Sauvegarde en un clic** (Utilisateurs ou Import / export → « Télécharger une sauvegarde ») : copie complète et cohérente de la base.
+- **Rapports** : filtre par zone, périodes rapides, export **Excel (.xlsx)** en plus du CSV, colonne Zone et commentaire de décision.
+- **Rapport de visite imprimable / PDF** (bouton « Imprimer / PDF »).
+- **Zones** : nombre d'agents par zone, suppression d'une zone vide.
+- **Pagination** du registre des visites (100 par page), dates affichées au format JJ/MM/AAAA, menu adapté au téléphone.
+
+### Sécurité et fiabilité
+- Blocage temporaire (15 min) après 5 mots de passe erronés sur un compte, ou trop d'essais depuis une même adresse.
+- Une réinitialisation de mot de passe, une désactivation ou un changement de rôle **déconnecte immédiatement** la personne concernée.
+- Sessions limitées à 12 heures (variable optionnelle `SESSION_HOURS`).
+- En-têtes de sécurité HTTP (anti-iframe, CSP, HSTS en HTTPS) et pages internes non mises en cache sur les postes partagés.
+- Connexions à la base toujours fermées (l'ancienne version les laissait ouvertes), pages d'erreur en français, dates de visite dans le futur refusées, contrôles de saisie renforcés (sites, zones, identifiants, imports d'agents en double).
+
+### Nettoyage du code
+- Les pages qui étaient écrites dans `app.py` sont maintenant dans `templates/`. Les fichiers en double (`app (1).py`, `templates/sites (1).html`, `sites.html` à la racine, `templates/visit_multiple.html`) ont été supprimés. La feuille de style a été regroupée en un seul fichier propre.
+
+### Déployer la version 3 sans perdre les données
+1. **Sauvegarder** d'abord la base actuelle (`/var/data/saba.sqlite3`).
+2. Dans le dépôt GitHub lié à Render, **remplacer l'ensemble des fichiers** par ceux de ce ZIP — y compris tout le dossier `templates/` et `static/style.css` — et **supprimer** `app (1).py`, `sites.html` (racine), `templates/sites (1).html` et `templates/visit_multiple.html`. Ne pas créer de nouveau service ni supprimer le disque.
+3. Garder les mêmes variables `SECRET_KEY`, `SETUP_KEY` et `DATABASE_PATH`. La migration au démarrage ajoute seulement deux colonnes (`auth_version`, `last_login_at`) et une table (`login_failures`) ; aucune donnée n'est modifiée. Les utilisateurs connectés restent connectés.
+4. Après le redéploiement, vérifier `https://VOTRE-APP.onrender.com/health` : la réponse doit indiquer `"version": "3.0 · 02/12/2026"`.
+
+---
+
 Application de suivi des sites et des visites avec validation et rapports, en français. Tous les sites sont pris en charge sans limitation à la Zone A.
 
 ## Fonctionnalités

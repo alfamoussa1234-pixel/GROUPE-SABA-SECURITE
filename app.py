@@ -30,7 +30,7 @@ SITES_INLINE_TEMPLATE = r'''{% extends 'base.html' %}
   </div>
 </div>
 {% if me.role in ('admin','coordinateur','securite') and not archived %}
-<section class="card"><h2>Ajouter un site</h2>
+<details class="card create-site"><summary>＋ Ajouter un site</summary>
 <form method="post"><input type="hidden" name="csrf" value="{{csrf_token()}}">
 <div class="formgrid">
   <div class="field"><label>Code site *</label><input name="code" placeholder="S001" required maxlength="80"></div>
@@ -41,17 +41,17 @@ SITES_INLINE_TEMPLATE = r'''{% extends 'base.html' %}
   <div class="field"><label>Client / contrat</label><input name="client"></div>
   <div class="field"><label>Situation</label><select name="situation"><option>ACTIF</option><option>INACTIF</option></select></div>
   <div class="field"><label>Observations</label><input name="observations"></div>
-</div><div class="actions"><button class="btn">Enregistrer le site</button></div></form></section>
+</div><div class="actions"><button class="btn">Enregistrer le site</button></div></form></details>
 {% endif %}
-<section class="card">
+<section class="card site-directory">
 <div class="headrow"><h2>{{'Sites supprimés' if archived else 'Répertoire des sites'}} ({{sites|length}} affichés)</h2>
-  <form method="get" class="actions"><input type="hidden" name="archived" value="{{'1' if archived else '0'}}"><input name="q" value="{{q}}" placeholder="Rechercher code ou nom"><button class="btn small">Rechercher</button></form>
+  <form method="get" class="site-search"><input type="hidden" name="archived" value="{{'1' if archived else '0'}}"><input name="q" value="{{q}}" placeholder="Rechercher code ou nom"><button class="btn small">Rechercher</button></form>
 </div>
 {% if not archived %}<p class="hint">Le nombre d'agents correspond à l'effectif affecté au site. « Non renseigné » signifie que l’effectif n’a pas encore été saisi par une personne habilitée.</p>{% endif %}
-<div class="tablewrap"><table>
+<div class="tablewrap"><table class="site-table">
 <thead><tr><th>Code</th><th>Site</th><th>Zone</th><th>Quartier</th><th>Client</th><th>Situation</th><th>Agents affectés</th><th>Liste nominative</th><th>Dernière saisie</th><th>Actions</th></tr></thead>
 <tbody>{% for s in sites %}<tr>
-<td><strong>{{s.code}}</strong></td><td>{{s.name}}</td><td>{{s.zone_name or 'Non affecté'}}</td><td>{{s.quartier}}</td><td>{{s.client}}</td><td>{{s.situation}}</td>
+<td><strong>{{s.code}}</strong></td><td class="site-name">{{s.name}}</td><td>{{s.zone_name or 'Non affecté'}}</td><td>{{s.quartier}}</td><td>{{s.client}}</td><td><span class="pill {{'valid' if s.situation=='ACTIF' else 'reject'}}">{{s.situation}}</span></td>
 <td>
   {% if not archived and me.role in ('admin','coordinateur','securite','dga') %}
     <form method="post" action="{{url_for('update_site_agents',sid=s.id)}}" class="agent-form">
@@ -60,7 +60,7 @@ SITES_INLINE_TEMPLATE = r'''{% extends 'base.html' %}
     <button class="btn small" title="Enregistrer l'effectif">Enregistrer</button></form>
   {% else %}<strong>{{s.agent_count if s.agent_count is not none else 'Non renseigné'}}</strong>{% endif %}
 </td>
-<td>{% for a in agents_by_site.get(s.id,[]) %}<div class="agent-line"><strong>{{a.full_name}}</strong><br><small>{{a.matricule}} · {{a.contact}}</small></div>{% else %}<span class="muted">Aucun agent renseigné</span>{% endfor %}<a class="btn small secondary" href="{{url_for('site_agent_list',sid=s.id)}}">Agents ({{agents_by_site.get(s.id,[])|length}})</a></td>
+<td class="roster">{% for a in agents_by_site.get(s.id,[]) %}<div class="agent-line"><strong>{{a.full_name}}</strong><br><small>{{a.matricule}} · {{a.contact}}</small></div>{% else %}<span class="muted">Aucun agent</span>{% endfor %}<a class="btn small secondary" href="{{url_for('site_agent_list',sid=s.id)}}">Gérer / voir ({{agents_by_site.get(s.id,[])|length}})</a></td>
 <td>{% if s.agent_count_updated_at %}{{s.agents_updated_by or 'Utilisateur'}}<br><small class="muted">{{s.agent_count_updated_at[:16].replace('T',' ')}}</small>{% else %}—{% endif %}</td>
 <td class="site-actions">
   {% if archived %}

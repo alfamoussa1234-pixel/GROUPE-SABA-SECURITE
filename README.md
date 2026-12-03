@@ -1,6 +1,25 @@
 # GROUPE SABA SÉCURITÉ — Application Web
 
-> **Version 3.0 (02/12/2026)** — voir la section « Nouveautés de la version 3 » ci-dessous avant de déployer.
+> **Version 3.1 (03/12/2026)** — voir la section « Nouveautés de la version 3 » ci-dessous avant de déployer.
+
+## Nouveautés de la version 3.1 (03/12/2026) — Couverture des sites et relances
+
+### Menu « Couverture »
+- Vue **Journalière, Mensuelle ou Annuelle** (boutons ← → pour passer à la période précédente ou suivante).
+- Pour chaque **zone et son responsable** : nombre de sites actifs, **sites visités, sites non visités**, taux de couverture et relances déjà envoyées sur la période.
+- Détail site par site : visité / non visité, nombre de visites, date et contrôleur de la dernière visite, dernière visite validée (toutes dates). En vue annuelle, une colonne par mois indique le nombre de visites.
+- Filtres : zone, « non visités seulement » / « visités seulement », et choix du comptage (visites effectuées hors rejetées, ou visites validées uniquement).
+- **Export Excel** de la vue affichée.
+- Un site créé après la fin de la période n'est pas compté comme « non visité ».
+
+### Relances
+- Chaque zone peut être reliée à un **compte responsable** (menu Zones → Modifier → « Compte responsable »). Ce compte reçoit les relances.
+- L'administrateur, le coordinateur général, le responsable sécurité et le DGA cochent les sites non visités d'une zone et **relancent le responsable** avec un message facultatif.
+- Le responsable voit la relance dans la cloche de notifications, sur son tableau de bord et dans « Relances ». Il suit l'avancement (**sites visités depuis la relance**) et la marque comme **traitée** avec une réponse.
+- Les validateurs voient l'historique de toutes les relances (à traiter / traitées). Tout est tracé dans le journal d'activité.
+- Un contrôleur responsable de zone ne voit dans « Couverture » que ses propres zones.
+
+**Après la mise à jour** : ouvrez « Zones » et désignez le compte responsable de chaque zone, sinon le bouton « Relancer » n'apparaît pas pour cette zone. La migration ajoute seulement une colonne (`zones.responsable_user_id`) et une table (`relances`).
 
 ## Nouveautés de la version 3 (02/12/2026)
 
@@ -31,7 +50,7 @@
 1. **Sauvegarder** d'abord la base actuelle (`/var/data/saba.sqlite3`).
 2. Dans le dépôt GitHub lié à Render, **remplacer l'ensemble des fichiers** par ceux de ce ZIP — y compris tout le dossier `templates/` et `static/style.css` — et **supprimer** `app (1).py`, `sites.html` (racine), `templates/sites (1).html` et `templates/visit_multiple.html`. Ne pas créer de nouveau service ni supprimer le disque.
 3. Garder les mêmes variables `SECRET_KEY`, `SETUP_KEY` et `DATABASE_PATH`. La migration au démarrage ajoute seulement deux colonnes (`auth_version`, `last_login_at`) et une table (`login_failures`) ; aucune donnée n'est modifiée. Les utilisateurs connectés restent connectés.
-4. Après le redéploiement, vérifier `https://VOTRE-APP.onrender.com/health` : la réponse doit indiquer `"version": "3.0 · 02/12/2026"`.
+4. Après le redéploiement, vérifier `https://VOTRE-APP.onrender.com/health` : la réponse doit indiquer `"version": "3.1 · 03/12/2026"`.
 
 ---
 

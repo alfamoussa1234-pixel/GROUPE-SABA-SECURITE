@@ -15,7 +15,7 @@ from flask import (Flask, request, session, redirect, url_for, flash, render_tem
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = '3.0 · 02/12/2026'
+APP_VERSION = '3.1 · 03/12/2026'
 
 app = Flask(__name__)
 logger = logging.getLogger('saba')
@@ -46,6 +46,7 @@ LOGIN_MAX_PER_USER = 5
 LOGIN_MAX_PER_IP = 25
 MONTHS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août',
           'Septembre', 'Octobre', 'Novembre', 'Décembre']
+MONTHS_SHORT = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc']
 
 
 # --------------------------------------------------------------------------- base de données
@@ -123,6 +124,30 @@ def init_db():
                                 ('archived_by', 'INTEGER'), ('archive_reason', 'TEXT')):
             if col not in existing:
                 c.execute(f'ALTER TABLE sites ADD COLUMN {col} {definition}')
+        zone_columns = {r['name'] for r in c.execute('PRAGMA table_info(zones)')}
+        if 'responsable_user_id' not in zone_columns:
+            c.execute('ALTER TABLE zones ADD COLUMN responsable_user_id INTEGER REFERENCES users(id)')
+        c.executescript('''
+        CREATE TABLE IF NOT EXISTS relances(
+            id INTEGER PRIMARY KEY,
+            zone_id INTEGER REFERENCES zones(id),
+            period_type TEXT NOT NULL,
+            period_label TEXT NOT NULL,
+            period_start TEXT NOT NULL,
+            period_end TEXT NOT NULL,
+            site_ids TEXT NOT NULL,
+            site_list TEXT NOT NULL,
+            message TEXT DEFAULT '',
+            sent_by INTEGER NOT NULL REFERENCES users(id),
+            sent_to INTEGER NOT NULL REFERENCES users(id),
+            created_at TEXT NOT NULL,
+            read_at TEXT,
+            done_at TEXT,
+            done_note TEXT DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS relances_to_idx ON relances(sent_to,read_at);
+        CREATE INDEX IF NOT EXISTS relances_zone_idx ON relances(zone_id,created_at);
+        ''')
         user_columns = {r['name'] for r in c.execute('PRAGMA table_info(users)')}
         for col, definition in (('must_change_password', 'INTEGER NOT NULL DEFAULT 0'),
                                 ('password_changed_at', 'TEXT'),
@@ -158,7 +183,8 @@ def notify(c, visit_id, event_type, title, message, creator_id=None, include_res
 
 
 def unread_notifications(uid):
-    return one('SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read_at IS NULL', (uid,))['n']
+    return one('''SELECT (SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL)
+                       + (SELECT COUNT(*) FROM relances WHERE sent_to=? AND read_at IS NULL) AS n''', (uid, uid))['n']
 
 
 def all_zones():
@@ -322,7 +348,7 @@ def context():
         pending = one("SELECT COUNT(*) n FROM visits WHERE status='EN ATTENTE'")['n']
     return {'me': me, 'csrf_token': token, 'roles': ROLES, 'today': date.today().isoformat(),
             'unread_count': unread_notifications(me['id']) if me else 0, 'pending_count': pending,
-            'approvers': APPROVERS, 'managers': MANAGERS, 'site_editors': SITE_EDITORS,
+            'approvers': APPROVERS, 'open_relances': open_relances(me['id']) if me else 0, 'managers': MANAGERS, 'site_editors': SITE_EDITORS,
             'app_version': APP_VERSION}
 
 
@@ -368,6 +394,10 @@ ICONS = {
     'archive': '<rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9M10 13h4"/>',
     'database': '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>',
     'arrow-left': '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+    'arrow-right': '<path d="M5 12h14M12 5l7 7-7 7"/>',
+    'send': '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
+    'calendar': '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    'x': '<circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/>',
 }
 
 
@@ -597,6 +627,20 @@ def dashboard():
 
 # --------------------------------------------------------------------------- zones
 
+def zone_responsable_input(form):
+    """Compte utilisateur responsable de la zone (destinataire des relances)."""
+    value = form.get('responsable_user_id', '')
+    if not value:
+        return None
+    if not value.isdigit() or not one('SELECT id FROM users WHERE id=? AND active=1', (value,)):
+        raise ValueError('Compte responsable invalide.')
+    return int(value)
+
+
+def active_users():
+    return many('SELECT id,username,role FROM users WHERE active=1 ORDER BY username')
+
+
 @app.route('/zones', methods=['GET', 'POST'])
 @login_required
 def zones():
@@ -605,23 +649,27 @@ def zones():
             abort(403)
         name = request.form.get('name', '').strip()
         responsable = request.form.get('responsable', '').strip()
-        if not name or len(name) > 120 or len(responsable) > 200:
-            flash('Le nom de la zone est obligatoire (120 caractères maximum).', 'danger')
-        else:
-            try:
-                with conn() as c:
-                    cur = c.execute('INSERT INTO zones(name,responsable,created_at) VALUES(?,?,?)', (name, responsable, now_iso()))
-                    log(c, 'CREATE', 'zone', cur.lastrowid, name)
-                flash('Zone créée.', 'success')
-                return redirect(url_for('zones'))
-            except sqlite3.IntegrityError:
-                flash('Cette zone existe déjà.', 'danger')
-    rows = many('''SELECT z.*,
+        try:
+            if not name or len(name) > 120 or len(responsable) > 200:
+                raise ValueError('Le nom de la zone est obligatoire (120 caractères maximum).')
+            uid = zone_responsable_input(request.form)
+            with conn() as c:
+                cur = c.execute('INSERT INTO zones(name,responsable,responsable_user_id,created_at) VALUES(?,?,?,?)',
+                                (name, responsable, uid, now_iso()))
+                log(c, 'CREATE', 'zone', cur.lastrowid, name)
+            flash('Zone créée.', 'success')
+            return redirect(url_for('zones'))
+        except ValueError as e:
+            flash(str(e), 'danger')
+        except sqlite3.IntegrityError:
+            flash('Cette zone existe déjà.', 'danger')
+    rows = many('''SELECT z.*,u.username responsable_compte,
                      SUM(CASE WHEN s.id IS NOT NULL AND s.archived_at IS NULL THEN 1 ELSE 0 END) count_sites,
                      COUNT(s.id) count_all,
                      COALESCE(SUM(CASE WHEN s.archived_at IS NULL AND s.situation='ACTIF' THEN s.agent_count END),0) agents
-                   FROM zones z LEFT JOIN sites s ON s.zone_id=z.id GROUP BY z.id ORDER BY z.name''')
-    return render_template('zones.html', zones=rows)
+                   FROM zones z LEFT JOIN sites s ON s.zone_id=z.id LEFT JOIN users u ON u.id=z.responsable_user_id
+                   GROUP BY z.id ORDER BY z.name''')
+    return render_template('zones.html', zones=rows, users=active_users())
 
 
 @app.route('/zones/<int:zid>/edit', methods=['GET', 'POST'])
@@ -632,19 +680,21 @@ def zone_edit(zid):
         abort(404)
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
-        if not name or len(name) > 120:
-            flash('Nom obligatoire (120 caractères maximum).', 'danger')
-        else:
-            try:
-                with conn() as c:
-                    c.execute('UPDATE zones SET name=?,responsable=? WHERE id=?',
-                              (name, request.form.get('responsable', '').strip()[:200], zid))
-                    log(c, 'UPDATE', 'zone', zid, name)
-                flash('Zone modifiée.', 'success')
-                return redirect(url_for('zones'))
-            except sqlite3.IntegrityError:
-                flash('Cette zone existe déjà.', 'danger')
-    return render_template('zone_edit.html', z=z)
+        try:
+            if not name or len(name) > 120:
+                raise ValueError('Nom obligatoire (120 caractères maximum).')
+            uid = zone_responsable_input(request.form)
+            with conn() as c:
+                c.execute('UPDATE zones SET name=?,responsable=?,responsable_user_id=? WHERE id=?',
+                          (name, request.form.get('responsable', '').strip()[:200], uid, zid))
+                log(c, 'UPDATE', 'zone', zid, json.dumps({'nom': name, 'compte_responsable': uid}, ensure_ascii=False))
+            flash('Zone modifiée.', 'success')
+            return redirect(url_for('zones'))
+        except ValueError as e:
+            flash(str(e), 'danger')
+        except sqlite3.IntegrityError:
+            flash('Cette zone existe déjà.', 'danger')
+    return render_template('zone_edit.html', z=z, users=active_users())
 
 
 @app.post('/zones/<int:zid>/delete')
@@ -1327,7 +1377,8 @@ AUDIT_LABELS = {'CREATE': 'Création', 'UPDATE': 'Modification', 'DELETE': 'Supp
                 'RECOVERY_PASSWORD': 'Récupération admin', 'ACTIVATE': 'Réactivation', 'DEACTIVATE': 'Désactivation',
                 'ROLE': 'Changement de rôle', 'BACKUP': 'Sauvegarde', 'AGENT_ADD': 'Ajout agent',
                 'AGENT_EDIT': 'Modification agent', 'AGENT_DELETE': 'Suppression agent',
-                'AGENT_TRANSFER': 'Transfert agent', 'AGENT_IMPORT': 'Import agents'}
+                'AGENT_TRANSFER': 'Transfert agent', 'AGENT_IMPORT': 'Import agents',
+                'RELANCE': 'Relance sites non visités', 'RELANCE_TRAITEE': 'Relance traitée'}
 ENTITY_LABELS = {'visit': 'Visite', 'site': 'Site', 'sites': 'Sites', 'zone': 'Zone', 'user': 'Utilisateur', 'database': 'Base'}
 
 
@@ -1781,6 +1832,248 @@ def export_named_agents():
     return Response(make_xlsx(['Code site', 'Site', 'Matricule', 'Nom et prénom', 'Contact'], [list(r) for r in rows], 'Agents'),
                     mimetype=XLSX_MIME, headers={'Content-Disposition': 'attachment; filename=agents_par_site.xlsx',
                                                  'Cache-Control': 'no-store'})
+
+
+
+# --------------------------------------------------------------------------- couverture des sites et relances
+
+PERIOD_TYPES = {'jour': 'Journalier', 'mois': 'Mensuel', 'annee': 'Annuel'}
+COVERAGE_MODES = {'declarees': 'Visites effectuées (hors rejetées)', 'validees': 'Visites validées uniquement'}
+RELANCERS = ('admin', *APPROVERS)
+
+
+def coverage_period(args):
+    """Période demandée (jour, mois ou année) avec les liens « précédent / suivant »."""
+    import calendar
+    today = date.today()
+    ptype = args.get('periode', 'mois')
+    if ptype not in PERIOD_TYPES:
+        ptype = 'mois'
+    if ptype == 'jour':
+        try:
+            d = date.fromisoformat(args.get('jour') or today.isoformat())
+        except ValueError:
+            d = today
+        return {'type': 'jour', 'start': d.isoformat(), 'end': d.isoformat(), 'label': format_dt(d.isoformat()),
+                'value': d.isoformat(), 'prev': {'jour': (d - timedelta(days=1)).isoformat()},
+                'next': {'jour': (d + timedelta(days=1)).isoformat()}}
+    if ptype == 'annee':
+        y = str(args.get('annee', ''))
+        y = int(y) if y.isdigit() and 2000 <= int(y) <= 2100 else today.year
+        return {'type': 'annee', 'start': f'{y}-01-01', 'end': f'{y}-12-31', 'label': f'Année {y}', 'value': y,
+                'prev': {'annee': y - 1}, 'next': {'annee': y + 1}}
+    m = re.fullmatch(r'(\d{4})-(\d{2})', args.get('mois', '') or '')
+    y, mo = (int(m.group(1)), int(m.group(2))) if m and 1 <= int(m.group(2)) <= 12 else (today.year, today.month)
+    last = calendar.monthrange(y, mo)[1]
+    prev_m = (y - 1, 12) if mo == 1 else (y, mo - 1)
+    next_m = (y + 1, 1) if mo == 12 else (y, mo + 1)
+    return {'type': 'mois', 'start': f'{y}-{mo:02d}-01', 'end': f'{y}-{mo:02d}-{last:02d}', 'label': f'{MONTHS[mo - 1]} {y}',
+            'value': f'{y}-{mo:02d}', 'prev': {'mois': f'{prev_m[0]}-{prev_m[1]:02d}'},
+            'next': {'mois': f'{next_m[0]}-{next_m[1]:02d}'}}
+
+
+def coverage_zone_scope(me):
+    """Zones visibles : toutes, sauf pour un contrôleur (uniquement les zones dont il est responsable)."""
+    if me['role'] == 'controleur':
+        return [r['id'] for r in many('SELECT id FROM zones WHERE responsable_user_id=?', (me['id'],))]
+    return None
+
+
+def coverage_data(period, zone_id, mode, scope):
+    cond = "v.effected=1 AND " + ("v.status='VALIDÉE'" if mode == 'validees' else "v.status<>'REJETÉE'")
+    where, params = ["s.archived_at IS NULL", "s.situation='ACTIF'", "substr(s.created_at,1,10)<=?"], [period['end']]
+    if zone_id == 0:
+        where.append('s.zone_id IS NULL')
+    elif zone_id:
+        where.append('s.zone_id=?'); params.append(zone_id)
+    if scope is not None:
+        if not scope:
+            return [], {}
+        where.append(f"s.zone_id IN ({','.join('?' for _ in scope)})"); params.extend(scope)
+    rng = (period['start'], period['end'])
+    in_period = f"FROM visits v WHERE v.site_id=s.id AND {cond} AND v.visit_date BETWEEN ? AND ?"
+    rows = many(f"""SELECT s.id,s.code,s.name,s.quartier,s.agent_count,s.zone_id,z.name zone_name,
+                       z.responsable,z.responsable_user_id,u.username resp_user,u.active resp_active,
+                       (SELECT COUNT(*) {in_period}) nb,
+                       (SELECT MAX(v.visit_date) {in_period}) last_in,
+                       (SELECT v.controleur {in_period} ORDER BY v.visit_date DESC,v.id DESC LIMIT 1) last_ctl,
+                       (SELECT v.status {in_period} ORDER BY v.visit_date DESC,v.id DESC LIMIT 1) last_status,
+                       (SELECT MAX(v.visit_date) FROM visits v WHERE v.site_id=s.id AND v.effected=1
+                          AND v.status='VALIDÉE') last_valid_ever
+                    FROM sites s LEFT JOIN zones z ON z.id=s.zone_id LEFT JOIN users u ON u.id=z.responsable_user_id
+                    WHERE {' AND '.join(where)} ORDER BY z.name IS NULL, z.name, s.code""", rng * 4 + tuple(params))
+    months = {}
+    if period['type'] == 'annee' and rows:
+        ids = [r['id'] for r in rows]
+        for r in many(f"""SELECT v.site_id, CAST(substr(v.visit_date,6,2) AS INTEGER) m, COUNT(*) n FROM visits v
+                          WHERE {cond} AND v.visit_date BETWEEN ? AND ? AND v.site_id IN ({','.join('?' for _ in ids)})
+                          GROUP BY v.site_id, m""", rng + tuple(ids)):
+            months.setdefault(r['site_id'], {})[r['m']] = r['n']
+    return rows, months
+
+
+def group_coverage(rows, period):
+    zones = {}
+    for r in rows:
+        key = r['zone_id'] or 0
+        z = zones.setdefault(key, {'id': key, 'name': r['zone_name'] or 'Sans zone', 'responsable': r['responsable'] or '',
+                                   'resp_user': r['resp_user'] if r['resp_active'] else None,
+                                   'sites': [], 'visited': 0, 'missing': 0, 'relances': None})
+        z['sites'].append(r)
+        z['visited' if r['nb'] else 'missing'] += 1
+    for z in zones.values():
+        z['total'] = len(z['sites'])
+        z['rate'] = round(100 * z['visited'] / z['total']) if z['total'] else 0
+        z['sites'].sort(key=lambda r: (bool(r['nb']), r['code']))
+    ids = [k for k in zones if k]
+    if ids:
+        for r in many(f"""SELECT r.zone_id, COUNT(*) n, MAX(r.created_at) last, SUM(r.done_at IS NOT NULL) done
+                          FROM relances r WHERE r.period_type=? AND r.period_start=?
+                          AND r.zone_id IN ({','.join('?' for _ in ids)}) GROUP BY r.zone_id""",
+                      (period['type'], period['start'], *ids)):
+            zones[r['zone_id']]['relances'] = dict(r)
+    return sorted(zones.values(), key=lambda z: (z['id'] == 0, z['name']))
+
+
+@app.route('/couverture')
+@login_required
+def coverage():
+    me = current()
+    period = coverage_period(request.args)
+    mode = request.args.get('mode', 'declarees')
+    if mode not in COVERAGE_MODES:
+        mode = 'declarees'
+    etat = request.args.get('etat', '')
+    if etat not in ('', 'visites', 'non_visites'):
+        etat = ''
+    zone_arg = request.args.get('zone', '')
+    zone_id = 0 if zone_arg == '0' else (int(zone_arg) if zone_arg.isdigit() else None)
+    scope = coverage_zone_scope(me)
+    rows, months = coverage_data(period, zone_id, mode, scope)
+    if request.args.get('export') == 'xlsx':
+        headers = ['Zone', 'Responsable', 'Compte responsable', 'Code site', 'Site', 'Quartier', 'Effectif', 'État',
+                   'Nombre de visites', 'Dernière visite (période)', 'Contrôleur', 'Statut',
+                   'Dernière visite validée (toutes dates)']
+        if period['type'] == 'annee':
+            headers += MONTHS_SHORT
+        table = []
+        for r in rows:
+            if (etat == 'visites' and not r['nb']) or (etat == 'non_visites' and r['nb']):
+                continue
+            line = [r['zone_name'] or 'Sans zone', r['responsable'] or '', r['resp_user'] or '', r['code'], r['name'],
+                    r['quartier'] or '', r['agent_count'] if r['agent_count'] is not None else '',
+                    'Visité' if r['nb'] else 'NON VISITÉ', r['nb'], format_dt(r['last_in']) if r['last_in'] else '',
+                    r['last_ctl'] or '', r['last_status'] or '',
+                    format_dt(r['last_valid_ever']) if r['last_valid_ever'] else 'Jamais']
+            if period['type'] == 'annee':
+                line += [months.get(r['id'], {}).get(m, 0) for m in range(1, 13)]
+            table.append(line)
+        name = f"couverture_sites_{period['type']}_{period['start']}"
+        return Response(make_xlsx(headers, table, 'Couverture'), mimetype=XLSX_MIME,
+                        headers={'Content-Disposition': f'attachment; filename={name}.xlsx', 'Cache-Control': 'no-store'})
+    zones = group_coverage(rows, period)
+    totals = {'total': len(rows), 'visited': sum(1 for r in rows if r['nb'])}
+    totals['missing'] = totals['total'] - totals['visited']
+    totals['rate'] = round(100 * totals['visited'] / totals['total']) if totals['total'] else 0
+    zone_choices = [z for z in all_zones() if scope is None or z['id'] in scope]
+    base_args = {'periode': period['type'], 'mode': mode, 'etat': etat, 'zone': zone_arg}
+    return render_template('coverage.html', period=period, zones=zones, totals=totals, months=months, mode=mode,
+                           etat=etat, zone_arg=zone_arg, zone_choices=zone_choices, modes=COVERAGE_MODES,
+                           period_types=PERIOD_TYPES, base_args=base_args, month_names=MONTHS, month_short=MONTHS_SHORT,
+                           can_relance=me['role'] in RELANCERS, scope_empty=(scope is not None and not scope))
+
+
+@app.post('/couverture/relancer')
+@role_required(*RELANCERS)
+def coverage_relance():
+    period = coverage_period(request.form)
+    mode = request.form.get('mode', 'declarees')
+    if mode not in COVERAGE_MODES:
+        mode = 'declarees'
+    back = url_for('coverage', periode=period['type'], mode=mode, zone=request.form.get('back_zone', ''),
+                   etat=request.form.get('back_etat', ''), **{period['type']: period['value']})
+    zid = request.form.get('zone_id', type=int)
+    zone = one("""SELECT z.*,u.username resp_user FROM zones z
+                  LEFT JOIN users u ON u.id=z.responsable_user_id AND u.active=1 WHERE z.id=?""", (zid,)) if zid else None
+    if not zone:
+        abort(400, 'Zone invalide.')
+    if not zone['resp_user']:
+        flash(f'La zone « {zone["name"]} » n’a pas de compte responsable actif. Modifiez la zone pour en désigner un.', 'danger')
+        return redirect(back)
+    wanted = {int(x) for x in request.form.getlist('site_ids') if x.isdigit()}
+    message = request.form.get('message', '').strip()[:2000]
+    rows, _ = coverage_data(period, zid, mode, None)
+    missing = [r for r in rows if not r['nb'] and r['id'] in wanted]   # contrôle côté serveur
+    if not missing:
+        flash('Cochez au moins un site non visité sur la période.', 'danger')
+        return redirect(back)
+    with conn() as c:
+        cur = c.execute("""INSERT INTO relances(zone_id,period_type,period_label,period_start,period_end,site_ids,site_list,
+                           message,sent_by,sent_to,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                        (zid, period['type'], period['label'], period['start'], period['end'],
+                         json.dumps([r['id'] for r in missing]),
+                         '\n'.join(f"{r['code']} · {r['name']}" for r in missing), message,
+                         current()['id'], zone['responsable_user_id'], now_iso()))
+        log(c, 'RELANCE', 'zone', zid, json.dumps({'relance': cur.lastrowid, 'periode': period['label'],
+                                                   'sites': len(missing), 'destinataire': zone['resp_user']},
+                                                  ensure_ascii=False))
+    flash(f'Relance envoyée à {zone["resp_user"]} pour {len(missing)} site(s) non visité(s) · {period["label"]}.', 'success')
+    return redirect(back)
+
+
+def relance_progress(r):
+    """Sites de la relance visités depuis son envoi (visite effectuée, non rejetée)."""
+    ids = json.loads(r['site_ids'] or '[]')
+    if not ids:
+        return 0, 0
+    done = one(f"""SELECT COUNT(DISTINCT site_id) n FROM visits WHERE site_id IN ({','.join('?' for _ in ids)})
+                   AND effected=1 AND status<>'REJETÉE' AND visit_date>=?""", (*ids, r['created_at'][:10]))['n']
+    return done, len(ids)
+
+
+@app.route('/relances')
+@login_required
+def relances_page():
+    me = current()
+    statut = request.args.get('statut', '')
+    if statut not in ('', 'ouvertes', 'traitees'):
+        statut = ''
+    flt = {'ouvertes': ' AND r.done_at IS NULL', 'traitees': ' AND r.done_at IS NOT NULL'}.get(statut, '')
+    q = """SELECT r.*,z.name zone_name,s.username sender,t.username recipient FROM relances r
+           LEFT JOIN zones z ON z.id=r.zone_id LEFT JOIN users s ON s.id=r.sent_by LEFT JOIN users t ON t.id=r.sent_to"""
+    received = many(q + ' WHERE r.sent_to=?' + flt + ' ORDER BY r.done_at IS NOT NULL, r.id DESC LIMIT 200', (me['id'],))
+    sent = many(q + ' WHERE 1=1' + flt + ' ORDER BY r.id DESC LIMIT 200') if me['role'] in RELANCERS else []
+    with conn() as c:
+        c.execute('UPDATE relances SET read_at=? WHERE sent_to=? AND read_at IS NULL', (now_iso(), me['id']))
+    received = [dict(r, progress=relance_progress(r)) for r in received]
+    sent = [dict(r, progress=relance_progress(r)) for r in sent]
+    return render_template('relances.html', received=received, sent=sent, statut=statut,
+                           can_relance=me['role'] in RELANCERS)
+
+
+@app.post('/relances/<int:rid>/traiter')
+@login_required
+def relance_done(rid):
+    me = current()
+    r = one('SELECT * FROM relances WHERE id=?', (rid,))
+    if not r:
+        abort(404)
+    if r['sent_to'] != me['id'] and me['role'] not in RELANCERS:
+        abort(403)
+    if r['done_at']:
+        flash('Relance déjà traitée.', 'danger')
+        return redirect(url_for('relances_page'))
+    note = request.form.get('note', '').strip()[:1000]
+    with conn() as c:
+        c.execute('UPDATE relances SET done_at=?,done_note=?,read_at=COALESCE(read_at,?) WHERE id=? AND done_at IS NULL',
+                  (now_iso(), note, now_iso(), rid))
+        log(c, 'RELANCE_TRAITEE', 'zone', r['zone_id'], json.dumps({'relance': rid, 'note': note}, ensure_ascii=False))
+    flash('Relance marquée comme traitée.', 'success')
+    return redirect(url_for('relances_page'))
+
+
+def open_relances(uid):
+    return one('SELECT COUNT(*) n FROM relances WHERE sent_to=? AND done_at IS NULL', (uid,))['n']
 
 
 @app.route('/health')

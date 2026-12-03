@@ -233,6 +233,44 @@ tr.inactive td { color: #8495a6; }
 .message p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .print-header { display: none; }
 
+/* ---------- couverture et relances ---------- */
+.segmented { display: inline-flex; background: #e8edf4; border-radius: 11px; padding: 4px; gap: 2px; margin-bottom: 14px; flex-wrap: wrap; }
+.segmented a { padding: 8px 18px; border-radius: 8px; text-decoration: none; color: var(--navy); font-weight: 600; font-size: 15px; }
+.segmented a.on { background: var(--navy); color: #fff; box-shadow: inset 0 -3px var(--gold); }
+.coverage-filters .btn .ico { margin: 0; }
+.coverage-filters input[type=date], .coverage-filters input[type=month] { width: 190px; }
+.coverage-filters .year-input { width: 110px !important; }
+.period-title { margin: 14px 0 0; font-size: 17px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.period-title .ico { color: var(--gold-dark); }
+.stat-ico.red { background: #fde6e7; color: var(--bad); }
+.stat-bad { border-color: #f3c7ca; background: #fff8f8; }
+.bar.low > div { background: linear-gradient(90deg, #b54148, #d9666c); }
+.bar.mid > div { background: linear-gradient(90deg, #b98a2e, #e5bb6d); }
+.bar-cell small { color: var(--muted); }
+.ok-text { color: #157a5a; font-weight: 700; }
+.bad-text { color: var(--bad); }
+.who { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.who .ico { width: 15px; height: 15px; color: var(--gold-dark); }
+td small.muted, td small.danger-text { display: block; }
+.coverage-table tr.row-missing td { background: #fff7f7; }
+.coverage-table .site-cell { min-width: 170px; }
+.month-col { padding: 12px 5px !important; min-width: 40px; text-align: center !important; }
+.m-yes { color: #157a5a; font-weight: 800; background: #eefaf4; }
+.m-no { color: #c7cfd9; }
+.relance-box { margin-top: 14px; padding: 14px 16px; background: #fff8f2; border: 1px solid #f2d9cb; border-radius: 12px; }
+.relance-box label { display: flex; align-items: center; gap: 7px; }
+.relance-item { border: 1px solid #e6ebf2; border-left: 4px solid var(--bad); border-radius: 12px; padding: 14px 16px; margin: 12px 0; background: #fff; }
+.relance-item.done { border-left-color: var(--ok); background: #fbfdfc; }
+.relance-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
+.relance-head .ico { color: var(--gold-dark); width: 16px; height: 16px; }
+.progress-line { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+.progress-line .bar { flex: 0 0 180px; margin: 0; }
+.relance-msg { font-style: italic; background: #f6f8fb; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.site-list { white-space: pre-wrap; font-family: inherit; background: #f6f8fb; border-radius: 8px; padding: 10px 12px; margin: 8px 0 0; }
+.relance-done { margin-top: 10px; flex-wrap: wrap; }
+.relance-done input { width: 360px; max-width: 100%; }
+.relance-item details summary { cursor: pointer; color: var(--teal); font-weight: 600; font-size: 14px; }
+
 /* ---------- notifications ---------- */
 .notification-item { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 16px 12px; border-bottom: 1px solid #e6edf4; }
 .notification-item:last-child { border-bottom: 0; }

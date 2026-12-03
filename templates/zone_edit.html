@@ -7,7 +7,8 @@
   <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <div class="formgrid">
       <div class="field"><label>Nom *</label><input name="name" value="{{ z.name }}" required maxlength="120"></div>
-      <div class="field"><label>Responsable</label><input name="responsable" value="{{ z.responsable or '' }}" maxlength="200"></div>
+      <div class="field"><label>Nom du responsable</label><input name="responsable" value="{{ z.responsable or '' }}" maxlength="200"></div>
+      <div class="field"><label>Compte responsable (reçoit les relances)</label><select name="responsable_user_id"><option value="">— Aucun —</option>{% for u in users %}<option value="{{ u.id }}" {% if z.responsable_user_id == u.id %}selected{% endif %}>{{ u.username }} · {{ roles[u.role] }}</option>{% endfor %}</select></div>
     </div>
     <div class="actions"><button class="btn">Enregistrer</button><a class="btn secondary" href="{{ url_for('zones') }}">Annuler</a></div>
   </form>

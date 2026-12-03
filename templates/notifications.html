@@ -9,6 +9,10 @@
   </form>
   {% endif %}
 </div>
+{% if open_relances %}
+<div class="alert danger">{{ icon('send') }}<strong>{{ open_relances }} relance(s) de sites non visités à traiter.</strong>
+  <a class="btn small bad" href="{{ url_for('relances_page', statut='ouvertes') }}">Ouvrir les relances</a></div>
+{% endif %}
 <section class="card">
   {% for n in notifications %}
     <div class="notification-item {{'unread' if not n.read_at else ''}}">

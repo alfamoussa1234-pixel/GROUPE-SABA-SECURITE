@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+{% block title %}Relances · {% endblock %}
+{% macro relance_card(r, received) %}
+<div class="relance-item {{ 'done' if r.done_at else 'open' }}">
+  <div class="relance-head">
+    <div>
+      <strong>{{ icon('map') }} {{ r.zone_name or 'Zone supprimée' }}</strong> · {{ r.period_label }}
+      {% if r.done_at %}<span class="pill valid">Traitée</span>{% else %}<span class="pill reject">À traiter</span>{% endif %}
+    </div>
+    <small class="muted">{% if received %}De {{ r.sender }}{% else %}{{ r.sender }} → <strong>{{ r.recipient }}</strong>{% endif %} · {{ r.created_at|dt }}</small>
+  </div>
+  {% set done, total = r.progress %}
+  <div class="progress-line">
+    <div class="bar {{ 'low' if done < total }}"><div style="width:{{ (100 * done / total) if total else 0 }}%"></div></div>
+    <small><strong>{{ done }} / {{ total }}</strong> site(s) visité(s) depuis la relance</small>
+  </div>
+  {% if r.message %}<p class="relance-msg">« {{ r.message }} »</p>{% endif %}
+  <details><summary>Voir les {{ total }} site(s) concerné(s)</summary><pre class="site-list">{{ r.site_list }}</pre></details>
+  {% if r.done_at %}
+    <p class="hint">Traitée le {{ r.done_at|dt }}{% if r.done_note %} : « {{ r.done_note }} »{% endif %}</p>
+  {% elif received or me.role == 'admin' or me.role in approvers %}
+    <form method="post" action="{{ url_for('relance_done', rid=r.id) }}" class="inline-form relance-done">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input name="note" maxlength="1000" placeholder="{{ 'Réponse (ex. : visites programmées le…)' if received else 'Commentaire de clôture' }}">
+      <button class="btn small ok">{{ icon('check') }} Marquer comme traitée</button>
+    </form>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% block body %}
+<div class="headrow">
+  <div><h1>Relances des sites non visités</h1>
+    <p class="muted">Relances envoyées par les validateurs aux responsables de zone, avec l'avancement des visites depuis leur envoi.</p></div>
+  <div class="actions">
+    <a class="btn secondary" href="{{ url_for('coverage') }}">{{ icon('target') }} Couverture des sites</a>
+  </div>
+</div>
+<div class="segmented">
+  <a href="{{ url_for('relances_page') }}" {% if not statut %}class="on"{% endif %}>Toutes</a>
+  <a href="{{ url_for('relances_page', statut='ouvertes') }}" {% if statut == 'ouvertes' %}class="on"{% endif %}>À traiter</a>
+  <a href="{{ url_for('relances_page', statut='traitees') }}" {% if statut == 'traitees' %}class="on"{% endif %}>Traitées</a>
+</div>
+
+<section class="card">
+  <h2>{{ icon('bell') }} Relances reçues <span class="count">{{ received|length }}</span></h2>
+  {% for r in received %}{{ relance_card(r, True) }}{% else %}<p class="muted">Aucune relance reçue.</p>{% endfor %}
+</section>
+
+{% if can_relance %}
+<section class="card">
+  <h2>{{ icon('send') }} Toutes les relances envoyées <span class="count">{{ sent|length }}</span></h2>
+  {% for r in sent %}{{ relance_card(r, False) }}{% else %}<p class="muted">Aucune relance envoyée. Ouvrez « Couverture » pour relancer les sites non visités.</p>{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

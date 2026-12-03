@@ -10,6 +10,12 @@
   </form>
 </div>
 
+{% if open_relances %}
+<div class="alert danger">
+  {{ icon('send') }}<strong>Vous avez {{ open_relances }} relance(s) de sites non visités à traiter.</strong>
+  <a class="btn small bad" href="{{ url_for('relances_page', statut='ouvertes') }}">Voir les relances</a>
+</div>
+{% endif %}
 {% if me.role in approvers and stats.pending %}
 <div class="alert warn">
   {{ icon('clock') }}<strong>{{ stats.pending }} visite(s) en attente de validation.</strong>
@@ -43,7 +49,7 @@
   </section>
 
   <section class="card">
-    <h2>{{ icon('alert') }} Sites à visiter en priorité</h2>
+    <div class="headrow"><h2>{{ icon('alert') }} Sites à visiter en priorité</h2><a class="btn small secondary" href="{{ url_for('coverage', etat='non_visites') }}">Couverture du mois</a></div>
     <p class="hint">Sites actifs sans visite validée depuis le plus longtemps.</p>
     <div class="tablewrap"><table>
       <thead><tr><th>Site</th><th>Zone</th><th>Dernière visite validée</th></tr></thead>

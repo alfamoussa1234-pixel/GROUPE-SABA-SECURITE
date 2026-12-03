@@ -2,14 +2,15 @@
 {% block title %}Zones · {% endblock %}
 {% block body %}
 <h1>Zones de sécurité</h1>
-<p class="muted">Créez librement les zones, puis affectez-y vos sites depuis « Sites &amp; effectifs ».</p>
+<p class="muted">Créez les zones, désignez le compte du responsable (il recevra les relances des sites non visités), puis affectez-y vos sites.</p>
 {% if me.role in site_editors %}
 <section class="card">
   <h2>Créer une zone</h2>
   <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <div class="formgrid">
       <div class="field"><label>Nom de zone *</label><input name="name" required maxlength="120" placeholder="Zone A"></div>
-      <div class="field"><label>Responsable</label><input name="responsable" maxlength="200"></div>
+      <div class="field"><label>Nom du responsable</label><input name="responsable" maxlength="200"></div>
+      <div class="field"><label>Compte responsable (reçoit les relances)</label><select name="responsable_user_id"><option value="">— Aucun —</option>{% for u in users %}<option value="{{ u.id }}">{{ u.username }} · {{ roles[u.role] }}</option>{% endfor %}</select></div>
     </div>
     <div class="actions"><button class="btn">Créer la zone</button></div>
   </form>
@@ -18,11 +19,11 @@
 <section class="card">
   <h2>Zones enregistrées ({{ zones|length }})</h2>
   <div class="tablewrap"><table>
-    <thead><tr><th>Zone</th><th>Responsable</th><th class="num">Sites</th><th class="num">Agents (sites actifs)</th><th>Actions</th></tr></thead>
+    <thead><tr><th>Zone</th><th>Responsable</th><th>Compte (relances)</th><th class="num">Sites</th><th class="num">Agents (sites actifs)</th><th>Actions</th></tr></thead>
     <tbody>
     {% for z in zones %}
     <tr>
-      <td><strong>{{ z.name }}</strong></td><td>{{ z.responsable or '—' }}</td>
+      <td><strong>{{ z.name }}</strong></td><td>{{ z.responsable or '—' }}</td><td>{% if z.responsable_compte %}{{ icon('user') }} {{ z.responsable_compte }}{% else %}<small class="danger-text">Non désigné</small>{% endif %}</td>
       <td class="num"><a href="{{ url_for('sites', zone=z.id) }}">{{ z.count_sites }}</a></td><td class="num">{{ z.agents }}</td>
       <td class="row-actions">
         {% if me.role in site_editors %}
@@ -34,7 +35,7 @@
         {% endif %}
       </td>
     </tr>
-    {% else %}<tr><td colspan="5">Aucune zone créée.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="6">Aucune zone créée.</td></tr>{% endfor %}
     </tbody>
   </table></div>
   <p class="hint">Une zone ne peut être supprimée que si aucun site (même archivé) n'y est rattaché.</p>

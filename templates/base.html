@@ -26,6 +26,7 @@
       <a href="{{ url_for('sites') }}" {% if ep in ('sites','site_edit','site_agent_list') %}aria-current="page"{% endif %}>{{ icon('building') }}<span>Sites</span></a>
       <a href="{{ url_for('visits', status='EN ATTENTE') if pending_count else url_for('visits') }}" {% if ep in ('visits','visit_detail','visit_edit') %}aria-current="page"{% endif %}>{{ icon('clipboard') }}<span>Visites</span>{% if pending_count %}<span class="badge gold" title="Visites en attente de validation">{{ pending_count }}</span>{% endif %}</a>
       <a href="{{ url_for('reports') }}" {% if ep == 'reports' %}aria-current="page"{% endif %}>{{ icon('chart') }}<span>Rapports</span></a>
+      <a href="{{ url_for('coverage') }}" {% if ep in ('coverage','relances_page') %}aria-current="page"{% endif %}>{{ icon('target') }}<span>Couverture</span>{% if open_relances %}<span class="badge" title="Relances à traiter">{{ open_relances }}</span>{% endif %}</a>
       {% if me.role == 'admin' %}
       <details class="dropdown {{ 'active' if ep in ('users','import_sites','audit_log') }}">
         <summary>{{ icon('shield') }}<span>Administration</span>{{ icon('chevron', 'chev') }}</summary>
@@ -46,6 +47,7 @@
       <details class="dropdown user-menu">
         <summary><span class="avatar">{{ me.username[:1]|upper }}</span><span class="user-name">{{ me.username }}<small>{{ roles[me.role] }}</small></span>{{ icon('chevron', 'chev') }}</summary>
         <div class="dropdown-menu right">
+          <a href="{{ url_for('relances_page') }}">{{ icon('send') }} Relances{% if open_relances %} <span class="badge">{{ open_relances }}</span>{% endif %}</a>
           <a href="{{ url_for('password') }}">{{ icon('key') }} Mot de passe</a>
           <form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>{{ icon('logout') }} Déconnexion</button></form>
         </div>

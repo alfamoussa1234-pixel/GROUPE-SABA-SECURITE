@@ -1,0 +1,159 @@
+{% extends 'base.html' %}
+{% block title %}Couverture des sites · {% endblock %}
+{% block body %}
+<div class="headrow">
+  <div>
+    <h1>Couverture des sites</h1>
+    <p class="muted">Sites visités et non visités par zone et par responsable{% if can_relance %}, avec relance des sites non visités{% endif %}.</p>
+  </div>
+  <div class="actions">
+    <a class="btn secondary" href="{{ url_for('coverage', export='xlsx', **dict(base_args, **{period.type: period.value})) }}">{{ icon('download') }} Excel</a>
+    <a class="btn secondary" href="{{ url_for('relances_page') }}">{{ icon('send') }} Historique des relances</a>
+  </div>
+</div>
+
+{# ---- choix de la période ---- #}
+<section class="card coverage-toolbar">
+  <div class="segmented" role="tablist" aria-label="Type de période">
+    {% for key, label in period_types.items() %}
+    <a role="tab" href="{{ url_for('coverage', periode=key, mode=mode, zone=zone_arg, etat=etat) }}" {% if period.type == key %}aria-selected="true" class="on"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </div>
+
+  <form method="get" class="filters coverage-filters">
+    <input type="hidden" name="periode" value="{{ period.type }}">
+    <a class="btn small secondary" title="Période précédente" href="{{ url_for('coverage', **dict(base_args, **period.prev)) }}">{{ icon('arrow-left') }}</a>
+    {% if period.type == 'jour' %}
+      <input type="date" name="jour" value="{{ period.value }}" aria-label="Jour" onchange="this.form.submit()">
+    {% elif period.type == 'mois' %}
+      <input type="month" name="mois" value="{{ period.value }}" aria-label="Mois" onchange="this.form.submit()">
+    {% else %}
+      <input type="number" name="annee" value="{{ period.value }}" min="2000" max="2100" aria-label="Année" class="year-input">
+    {% endif %}
+    <a class="btn small secondary" title="Période suivante" href="{{ url_for('coverage', **dict(base_args, **period.next)) }}">{{ icon('arrow-right') }}</a>
+    <select name="zone" aria-label="Zone">
+      <option value="">Toutes les zones</option>
+      {% for z in zone_choices %}<option value="{{ z.id }}" {% if zone_arg == z.id|string %}selected{% endif %}>{{ z.name }}</option>{% endfor %}
+      {% if me.role != 'controleur' %}<option value="0" {% if zone_arg == '0' %}selected{% endif %}>Sans zone</option>{% endif %}
+    </select>
+    <select name="etat" aria-label="État">
+      <option value="">Visités et non visités</option>
+      <option value="non_visites" {% if etat == 'non_visites' %}selected{% endif %}>Non visités seulement</option>
+      <option value="visites" {% if etat == 'visites' %}selected{% endif %}>Visités seulement</option>
+    </select>
+    <select name="mode" aria-label="Visites comptées">
+      {% for key, label in modes.items() %}<option value="{{ key }}" {% if mode == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn small">Afficher</button>
+  </form>
+  <p class="period-title">{{ icon('calendar') }} <strong>{{ period.label }}</strong>
+    {% if period.type != 'jour' %}<span class="muted">· du {{ period.start|dt }} au {{ period.end|dt }}</span>{% endif %}</p>
+</section>
+
+{% if scope_empty %}
+<div class="alert warn">{{ icon('alert') }}<span>Aucune zone ne vous est attribuée comme responsable. Demandez à l'administrateur de vous désigner sur une zone.</span></div>
+{% endif %}
+
+{# ---- chiffres globaux ---- #}
+<div class="grid stats">
+  <div class="stat"><span class="stat-ico navy">{{ icon('building') }}</span><div><span>Sites actifs</span><strong>{{ totals.total }}</strong></div></div>
+  <div class="stat"><span class="stat-ico green">{{ icon('check') }}</span><div><span>Sites visités</span><strong>{{ totals.visited }}</strong></div></div>
+  <div class="stat {{ 'stat-bad' if totals.missing }}"><span class="stat-ico red">{{ icon('x') }}</span><div><span>Sites non visités</span><strong>{{ totals.missing }}</strong></div></div>
+  <div class="stat"><span class="stat-ico gold">{{ icon('target') }}</span><div class="grow"><span>Taux de couverture</span><strong>{{ totals.rate }} %</strong>
+    <div class="bar"><div style="width:{{ totals.rate }}%"></div></div></div></div>
+</div>
+
+{# ---- synthèse par zone et par responsable ---- #}
+<section class="card">
+  <h2>{{ icon('users') }} Synthèse par responsable de zone</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Zone</th><th>Responsable</th><th class="num">Sites</th><th class="num">Visités</th><th class="num">Non visités</th><th>Couverture</th><th>Relances ({{ period.label }})</th><th></th></tr></thead>
+    <tbody>
+    {% for z in zones %}
+    <tr>
+      <td><strong>{{ z.name }}</strong></td>
+      <td>{% if z.resp_user %}<span class="who">{{ icon('user') }} {{ z.resp_user }}</span>{% endif %}
+          {% if z.responsable %}<small class="muted">{{ z.responsable }}</small>{% endif %}
+          {% if not z.resp_user and z.id %}<small class="danger-text">Aucun compte désigné</small>{% endif %}</td>
+      <td class="num">{{ z.total }}</td>
+      <td class="num ok-text">{{ z.visited }}</td>
+      <td class="num {{ 'bad-text' if z.missing }}"><strong>{{ z.missing }}</strong></td>
+      <td class="bar-cell"><div class="bar {{ 'low' if z.rate < 50 else 'mid' if z.rate < 80 else '' }}"><div style="width:{{ z.rate }}%"></div></div><small>{{ z.rate }} %</small></td>
+      <td>{% if z.relances %}<span class="pill">{{ z.relances.n }} envoyée(s)</span><br><small class="muted">dernière : {{ z.relances.last|dt }}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td><a class="btn small {{ 'bad' if z.missing and can_relance and z.resp_user else 'secondary' }}" href="#zone-{{ z.id }}">
+        {% if z.missing and can_relance and z.resp_user %}{{ icon('send') }} Relancer{% else %}Détail{% endif %}</a></td>
+    </tr>
+    {% else %}<tr><td colspan="8">Aucun site actif sur ce périmètre.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+{# ---- détail par zone ---- #}
+{% for z in zones %}
+<section class="card zone-detail" id="zone-{{ z.id }}">
+  <div class="headrow">
+    <h2>{{ icon('map') }} {{ z.name }} <span class="count">{{ z.visited }} / {{ z.total }} visités</span></h2>
+    <span class="muted">{% if z.resp_user %}Responsable : <strong>{{ z.resp_user }}</strong>{% elif z.id %}Aucun compte responsable{% if me.role in site_editors %} — <a href="{{ url_for('zone_edit', zid=z.id) }}">en désigner un</a>{% endif %}{% else %}Sites sans zone : affectez-les à une zone pour pouvoir relancer{% endif %}</span>
+  </div>
+
+  {% set relance_ok = can_relance and z.resp_user and z.missing %}
+  {% if relance_ok %}<form method="post" action="{{ url_for('coverage_relance') }}" class="relance-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="zone_id" value="{{ z.id }}">
+    <input type="hidden" name="periode" value="{{ period.type }}">
+    <input type="hidden" name="{{ period.type }}" value="{{ period.value }}">
+    <input type="hidden" name="mode" value="{{ mode }}">
+    <input type="hidden" name="back_zone" value="{{ zone_arg }}"><input type="hidden" name="back_etat" value="{{ etat }}">
+  {% endif %}
+
+  <div class="tablewrap"><table class="coverage-table">
+    <thead><tr>
+      {% if relance_ok %}<th><input type="checkbox" checked class="check-zone" aria-label="Cocher tous les sites non visités"></th>{% endif %}
+      {% set yearly = period.type == 'annee' %}
+      <th>État</th><th>Code</th><th>Site</th>{% if not yearly %}<th>Quartier</th>{% endif %}<th class="num">Effectif</th>
+      <th class="num">Visites</th><th>Dernière visite{% if not yearly %} (période){% endif %}</th>{% if not yearly %}<th>Contrôleur</th>{% endif %}<th>Dernière validée</th>
+      {% if period.type == 'annee' %}{% for m in month_short %}<th class="num month-col" title="{{ month_names[loop.index0] }}">{{ m }}</th>{% endfor %}{% endif %}
+    </tr></thead>
+    <tbody>
+    {% for s in z.sites %}
+    {% if not etat or (etat == 'visites' and s.nb) or (etat == 'non_visites' and not s.nb) %}
+    <tr class="{{ 'row-missing' if not s.nb }}">
+      {% if relance_ok %}<td>{% if not s.nb %}<input type="checkbox" name="site_ids" value="{{ s.id }}" checked aria-label="Relancer {{ s.code }}">{% endif %}</td>{% endif %}
+      <td>{% if s.nb %}<span class="pill valid">Visité</span>{% else %}<span class="pill reject">Non visité</span>{% endif %}</td>
+      <td><strong>{{ s.code }}</strong></td><td class="site-cell">{{ s.name }}</td>{% if not yearly %}<td>{{ s.quartier or '—' }}</td>{% endif %}
+      <td class="num">{{ s.agent_count if s.agent_count is not none else '—' }}</td>
+      <td class="num">{{ s.nb }}</td>
+      <td>{{ s.last_in|dt if s.last_in else '—' }}{% if s.last_status and s.last_status != 'VALIDÉE' %} <small class="muted">({{ s.last_status|lower }})</small>{% endif %}</td>
+      {% if not yearly %}<td>{{ s.last_ctl or '—' }}</td>{% endif %}
+      <td>{{ s.last_valid_ever|dt if s.last_valid_ever else 'Jamais' }}</td>
+      {% if period.type == 'annee' %}{% for m in range(1, 13) %}{% set n = months.get(s.id, {}).get(m, 0) %}
+        <td class="num month-col {{ 'm-yes' if n else 'm-no' }}">{{ n if n else '·' }}</td>{% endfor %}{% endif %}
+    </tr>
+    {% endif %}
+    {% endfor %}
+    </tbody>
+  </table></div>
+
+  {% if relance_ok %}
+    <div class="relance-box">
+      <div class="field"><label>{{ icon('send') }} Message à {{ z.resp_user }} (facultatif)</label>
+        <textarea name="message" rows="2" maxlength="2000" placeholder="Ex. : Merci de programmer la visite de ces sites avant vendredi et de déclarer les rapports."></textarea></div>
+      <div class="actions"><button class="btn bad" onclick="return confirm('Envoyer la relance pour les sites cochés ?')">{{ icon('send') }} Relancer {{ z.resp_user }} pour les sites cochés</button>
+        <span class="hint">Le responsable la verra dans ses notifications et pourra la marquer comme traitée.</span></div>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.relance-form').forEach(function (form) {
+  var master = form.querySelector('.check-zone');
+  if (master) master.addEventListener('change', function () {
+    form.querySelectorAll('input[name="site_ids"]').forEach(function (c) { c.checked = master.checked; });
+  });
+});
+</script>
+{% endblock %}
